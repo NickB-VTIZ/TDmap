@@ -1,0 +1,44 @@
+// HTTP-hulp voor koppelingen: timeout, optioneel zelfondertekende certificaten, JSON.
+const { Agent, fetch } = require('undici');
+
+const insecure = new Agent({ connect: { rejectUnauthorized: false } });
+const secure = new Agent();
+
+async function request(url, { method = 'GET', headers = {}, body, form, timeout = 10000, verifyTls = true, raw = false } = {}) {
+  const opt = { method, headers: { ...headers }, dispatcher: verifyTls ? secure : insecure, signal: AbortSignal.timeout(timeout) };
+  if (form) {
+    opt.body = new URLSearchParams(form).toString();
+    opt.headers['Content-Type'] = 'application/x-www-form-urlencoded';
+  } else if (body !== undefined) {
+    opt.body = typeof body === 'string' ? body : JSON.stringify(body);
+    opt.headers['Content-Type'] ??= 'application/json';
+  }
+  let res;
+  try {
+    res = await fetch(url, opt);
+  } catch (e) {
+    const c = e.cause?.code || e.name;
+    if (c === 'TimeoutError') throw new Error(`Geen antwoord binnen ${timeout / 1000}s (${new URL(url).host})`);
+    if (/CERT|SELF_SIGNED|UNABLE_TO_VERIFY/.test(c)) throw new Error('TLS-certificaat niet vertrouwd. Zet "Certificaat controleren" uit voor een zelfondertekend certificaat.');
+    throw new Error(`Verbinding mislukt (${c || e.message})`);
+  }
+  if (raw) return res;
+  const text = await res.text();
+  let data = text;
+  try { data = JSON.parse(text); } catch { /* geen JSON */ }
+  if (!res.ok) {
+    const err = new Error(`HTTP ${res.status}${typeof data === 'object' && data?.error_description ? ': ' + data.error_description : ''}`);
+    err.status = res.status; err.data = data; err.headers = res.headers;
+    throw err;
+  }
+  return data;
+}
+
+// Basis-URL normaliseren en enkel http(s) toelaten
+function baseUrl(u) {
+  const url = new URL(String(u || '').trim());
+  if (!['http:', 'https:'].includes(url.protocol)) throw new Error('Alleen http:// of https:// is toegelaten');
+  return url.origin + url.pathname.replace(/\/+$/, '');
+}
+
+module.exports = { request, baseUrl };

@@ -1,0 +1,4 @@
+[
+  { "id": "gelijkvloers", "name": "Gelijkvloers", "image": "/plans/grondplan-gelijkvloers.webp", "rooms": "lokalen-gelijkvloers.json", "sort": 0 },
+  { "id": "verdieping1", "name": "Eerste verdieping", "image": "/plans/grondplan-eerste-verdieping.webp", "rooms": "lokalen-eerste-verdieping.json", "sort": 1 }
+]

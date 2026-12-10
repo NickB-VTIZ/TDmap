@@ -1,0 +1,528 @@
+{
+ "width": 5017,
+ "height": 3443,
+ "rooms": [
+  {
+   "code": "A101",
+   "naam": "Leslokaal",
+   "opp": "45.33 m²",
+   "gebouw": "A",
+   "x": 3570,
+   "y": 1498,
+   "id": "A101"
+  },
+  {
+   "code": "A102",
+   "naam": "Leslokaal",
+   "opp": "45.47 m²",
+   "gebouw": "A",
+   "x": 3570,
+   "y": 1692,
+   "id": "A102"
+  },
+  {
+   "code": "A103",
+   "naam": "Leslokaal",
+   "opp": "45.48 m²",
+   "gebouw": "A",
+   "x": 3570,
+   "y": 1881,
+   "id": "A103"
+  },
+  {
+   "code": "A104",
+   "naam": "Leslokaal",
+   "opp": "45.68 m²",
+   "gebouw": "A",
+   "x": 3570,
+   "y": 2070,
+   "id": "A104"
+  },
+  {
+   "code": "A105",
+   "naam": "Leslokaal",
+   "opp": "45.48 m²",
+   "gebouw": "A",
+   "x": 3570,
+   "y": 2275,
+   "id": "A105"
+  },
+  {
+   "code": "A106",
+   "naam": "Leslokaal",
+   "opp": "45.64 m²",
+   "gebouw": "A",
+   "x": 3570,
+   "y": 2460,
+   "id": "A106"
+  },
+  {
+   "code": "At101",
+   "naam": "Berging",
+   "opp": "7.37 m²",
+   "gebouw": "A",
+   "x": 3468,
+   "y": 1340,
+   "id": "At101"
+  },
+  {
+   "code": "A107",
+   "naam": "Tekenlokaal",
+   "opp": "68.16 m²",
+   "gebouw": "A",
+   "x": 3570,
+   "y": 2709,
+   "id": "A107"
+  },
+  {
+   "code": "A108",
+   "naam": "Geschiedenis- Aardrijkskunde",
+   "opp": "52.34 m²",
+   "gebouw": "A",
+   "x": 3325,
+   "y": 2740,
+   "id": "A108"
+  },
+  {
+   "code": "A109",
+   "naam": "ICT",
+   "opp": "52.55 m²",
+   "gebouw": "A",
+   "x": 3166,
+   "y": 2739,
+   "id": "A109"
+  },
+  {
+   "code": "A110a",
+   "naam": "Lln begeleiding",
+   "opp": "8.50 m²",
+   "gebouw": "A",
+   "x": 2976,
+   "y": 2896,
+   "id": "A110a"
+  },
+  {
+   "code": "A110b",
+   "naam": "Lln begeleiding",
+   "opp": "6.71 m²",
+   "gebouw": "A",
+   "x": 2890,
+   "y": 2896,
+   "id": "A110b"
+  },
+  {
+   "code": "A111a",
+   "naam": "Lln begeleiding",
+   "opp": "11.10 m²",
+   "gebouw": "A",
+   "x": 2794,
+   "y": 2717,
+   "id": "A111a"
+  },
+  {
+   "code": "A111b",
+   "naam": "Lln begeleiding",
+   "opp": "8.45 m²",
+   "gebouw": "A",
+   "x": 2794,
+   "y": 2896,
+   "id": "A111b"
+  },
+  {
+   "code": "A112",
+   "naam": "Lln begeleiding",
+   "opp": "33.04 m²",
+   "gebouw": "A",
+   "x": 2844,
+   "y": 2452,
+   "id": "A112"
+  },
+  {
+   "code": "A113",
+   "naam": "BIB",
+   "opp": "66.88 m²",
+   "gebouw": "A",
+   "x": 3117,
+   "y": 2437,
+   "id": "A113"
+  },
+  {
+   "code": "A114",
+   "naam": "Lln begeleiding",
+   "opp": null,
+   "gebouw": "A",
+   "x": 2697,
+   "y": 2508,
+   "id": "A114"
+  },
+  {
+   "code": "A115",
+   "naam": "Lln begeleiding",
+   "opp": "27.75 m²",
+   "gebouw": "A",
+   "x": 2714,
+   "y": 2411,
+   "id": "A115"
+  },
+  {
+   "code": "A116",
+   "naam": "Berging",
+   "opp": "14.01 m²",
+   "gebouw": "A",
+   "x": 2605,
+   "y": 2672,
+   "id": "A116"
+  },
+  {
+   "code": "At103",
+   "naam": "Serverlokaal",
+   "opp": "31.04 m²",
+   "gebouw": "A",
+   "x": 3005,
+   "y": 2753,
+   "id": "At103"
+  },
+  {
+   "code": "A117",
+   "naam": "Refter",
+   "opp": "191.69 m²",
+   "gebouw": "A",
+   "x": 2388,
+   "y": 2709,
+   "id": "A117"
+  },
+  {
+   "code": "A118",
+   "naam": "Geschiedenis",
+   "opp": "55.83 m²",
+   "gebouw": "A",
+   "x": 1764,
+   "y": 2738,
+   "id": "A118"
+  },
+  {
+   "code": "A119",
+   "naam": "Leslokaal",
+   "opp": "55.98 m²",
+   "gebouw": "A",
+   "x": 1696,
+   "y": 2546,
+   "id": "A119"
+  },
+  {
+   "code": "A120",
+   "naam": "Vergaderzaal",
+   "opp": "59.47 m²",
+   "gebouw": "A",
+   "x": 2066,
+   "y": 2464,
+   "id": "A120"
+  },
+  {
+   "code": "As101",
+   "naam": "Ond personeel",
+   "opp": "2.62 m²",
+   "gebouw": "A",
+   "x": 1902,
+   "y": 2902,
+   "id": "As101"
+  },
+  {
+   "code": "At105",
+   "naam": "Ond personeel",
+   "opp": "21.17 m²",
+   "gebouw": "A",
+   "x": 2093,
+   "y": 2738,
+   "id": "At105"
+  },
+  {
+   "code": "At106",
+   "naam": "keuken Ond",
+   "opp": "5.36 m²",
+   "gebouw": "A",
+   "x": 2090,
+   "y": 2902,
+   "id": "At106"
+  },
+  {
+   "code": "B101",
+   "naam": "Bureel",
+   "opp": "14.84 m²",
+   "gebouw": "B",
+   "x": 1708,
+   "y": 1220,
+   "id": "B101"
+  },
+  {
+   "code": "B102",
+   "naam": "Bureel",
+   "opp": "62.61 m²",
+   "gebouw": "B",
+   "x": 1870,
+   "y": 1151,
+   "id": "B102"
+  },
+  {
+   "code": "B104",
+   "naam": "Magazijn",
+   "opp": "44.53 m²",
+   "gebouw": "B",
+   "x": 2362,
+   "y": 1170,
+   "id": "B104"
+  },
+  {
+   "code": "B105",
+   "naam": "Magazijn",
+   "opp": "21.19 m²",
+   "gebouw": "B",
+   "x": 2530,
+   "y": 1162,
+   "id": "B105"
+  },
+  {
+   "code": "Bt101",
+   "naam": "Berging",
+   "opp": "4.12 m²",
+   "gebouw": "B",
+   "x": 1695,
+   "y": 1035,
+   "id": "Bt101"
+  },
+  {
+   "code": "Bt102",
+   "naam": "Technische ruimte",
+   "opp": "16.07 m²",
+   "gebouw": "B",
+   "x": 2643,
+   "y": 1153,
+   "id": "Bt102"
+  },
+  {
+   "code": "B103",
+   "naam": "Magazijn",
+   "opp": "81.14 m²",
+   "gebouw": "B",
+   "x": 2079,
+   "y": 1151,
+   "id": "B103"
+  },
+  {
+   "code": "B11",
+   "naam": "Werkplaats",
+   "opp": "161.39 m²",
+   "gebouw": "B",
+   "x": 1890,
+   "y": 1351,
+   "id": "B11"
+  },
+  {
+   "code": "BT12",
+   "naam": "traphal",
+   "opp": "3.29 m²",
+   "gebouw": "B",
+   "x": 2581,
+   "y": 1320,
+   "id": "BT12"
+  },
+  {
+   "code": "Gs101",
+   "naam": "Kleedruimte sporthal",
+   "opp": "42.31 m²",
+   "gebouw": "G",
+   "x": 4073,
+   "y": 2448,
+   "id": "Gs101"
+  },
+  {
+   "code": "Gs102",
+   "naam": "Room",
+   "opp": "14.90 m²",
+   "gebouw": "G",
+   "x": 4033,
+   "y": 2768,
+   "id": "Gs102"
+  },
+  {
+   "code": "F101",
+   "naam": "Lokaal",
+   "opp": "34.96 m²",
+   "gebouw": "F",
+   "x": 4160,
+   "y": 1491,
+   "id": "F101"
+  },
+  {
+   "code": "F102",
+   "naam": "CT lokaal",
+   "opp": "46.49 m²",
+   "gebouw": "F",
+   "x": 4016,
+   "y": 1525,
+   "id": "F102"
+  },
+  {
+   "code": "F103",
+   "naam": "Tekenlokaal",
+   "opp": "61.35 m²",
+   "gebouw": "F",
+   "x": 4059,
+   "y": 1762,
+   "id": "F103"
+  },
+  {
+   "code": "F104",
+   "naam": "PC",
+   "opp": "61.39 m²",
+   "gebouw": "F",
+   "x": 4059,
+   "y": 1955,
+   "id": "F104"
+  },
+  {
+   "code": "F105",
+   "naam": "Tekenlokaal",
+   "opp": "122.27 m²",
+   "gebouw": "F",
+   "x": 4089,
+   "y": 2189,
+   "id": "F105"
+  },
+  {
+   "code": "D1.01",
+   "naam": "Leslokaal",
+   "opp": "59.83 m²",
+   "gebouw": "D",
+   "x": 286,
+   "y": 1428,
+   "id": "D1.01"
+  },
+  {
+   "code": "D1.02",
+   "naam": "Leslokaal/ MO",
+   "opp": "60.14 m²",
+   "gebouw": "D",
+   "x": 487,
+   "y": 1423,
+   "id": "D1.02"
+  },
+  {
+   "code": "C1.01",
+   "naam": "Leslokaal",
+   "opp": "59.33 m²",
+   "gebouw": "C",
+   "x": 1304,
+   "y": 2736,
+   "id": "C1.01"
+  },
+  {
+   "code": "C1.02",
+   "naam": "Leslokaal",
+   "opp": "61.00 m²",
+   "gebouw": "C",
+   "x": 1074,
+   "y": 2736,
+   "id": "C1.02"
+  },
+  {
+   "code": "C1.03",
+   "naam": "Leslokaal",
+   "opp": "40.16 m²",
+   "gebouw": "C",
+   "x": 877,
+   "y": 2736,
+   "id": "C1.03"
+  },
+  {
+   "code": "C1.04",
+   "naam": "Leslokaal",
+   "opp": "40.11 m²",
+   "gebouw": "C",
+   "x": 718,
+   "y": 2736,
+   "id": "C1.04"
+  },
+  {
+   "code": "C1.05",
+   "naam": "Leslokaal",
+   "opp": "39.08 m²",
+   "gebouw": "C",
+   "x": 565,
+   "y": 2736,
+   "id": "C1.05"
+  },
+  {
+   "code": "C1.06",
+   "naam": "Leslokaal",
+   "opp": "55.44 m²",
+   "gebouw": "C",
+   "x": 1105,
+   "y": 2447,
+   "id": "C1.06"
+  },
+  {
+   "code": "C1.07",
+   "naam": "Leslokaal",
+   "opp": "74.19 m²",
+   "gebouw": "C",
+   "x": 791,
+   "y": 2447,
+   "id": "C1.07"
+  },
+  {
+   "code": "C1.08",
+   "naam": "Leslokaal",
+   "opp": "64.18 m²",
+   "gebouw": "C",
+   "x": 584,
+   "y": 2447,
+   "id": "C1.08"
+  },
+  {
+   "code": "C1.09",
+   "naam": "Leslokaal/fablab",
+   "opp": "81.92 m²",
+   "gebouw": "C",
+   "x": 358,
+   "y": 2447,
+   "id": "C1.09"
+  },
+  {
+   "code": "Ct101",
+   "naam": "Lift",
+   "opp": "3.74 m²",
+   "gebouw": "C",
+   "x": 1455,
+   "y": 2471,
+   "id": "Ct101"
+  },
+  {
+   "code": "Ct102",
+   "naam": "Technische ruimte",
+   "opp": "28.33 m²",
+   "gebouw": "C",
+   "x": 965,
+   "y": 2467,
+   "id": "Ct102"
+  },
+  {
+   "code": "Ct103",
+   "naam": "Stookplaats",
+   "opp": "6.50 m²",
+   "gebouw": "C",
+   "x": 965,
+   "y": 2273,
+   "id": "Ct103"
+  },
+  {
+   "code": "Ct104",
+   "naam": "Berging",
+   "opp": "7.83 m²",
+   "gebouw": "C",
+   "x": 1304,
+   "y": 2530,
+   "id": "Ct104"
+  }
+ ]
+}

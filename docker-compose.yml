@@ -1,0 +1,19 @@
+services:
+  tdmap:
+    image: ghcr.io/nickb-vtiz/tdmap:latest
+    build: .
+    container_name: tdmap
+    restart: unless-stopped
+    ports:
+      - "3080:3080"
+    volumes:
+      - ./data:/data
+    # Geen .env nodig: alles stel je in via Instellingen in de app.
+    # Optioneel, voor extra bescherming van de opgeslagen wachtwoorden:
+    # environment:
+    #   - MASTER_KEY=een-lange-willekeurige-zin
+    security_opt:
+      - no-new-privileges:true
+    read_only: true
+    tmpfs:
+      - /tmp

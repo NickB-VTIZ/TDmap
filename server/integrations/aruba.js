@@ -1,0 +1,92 @@
+// HPE Aruba Networking Central (klassieke API Gateway, OAuth2)
+// Tokens maak je in Central: Organization > Platform Integration > REST API > "Create New Token".
+// TDmap vernieuwt het access token zelf met het refresh token en bewaart beide versleuteld.
+const { request, baseUrl } = require('./http');
+const { upsert, setStatus } = require('./devices');
+const store = require('./store');
+
+const def = {
+  id: 'aruba',
+  name: 'HPE Aruba Central',
+  description: 'Access points en switches: status, IP, clients, poorten.',
+  help: 'API Gateway-URL staat in Central onder REST API (bv. https://apigw-eucentral3.central.arubanetworks.com). Client ID/secret en de tokens komen uit dezelfde pagina.',
+  fields: [
+    { key: 'url', label: 'API Gateway-URL', type: 'url', placeholder: 'https://apigw-eucentral3.central.arubanetworks.com' },
+    { key: 'client_id', label: 'Client ID', type: 'text' },
+    { key: 'client_secret', label: 'Client secret', type: 'secret' },
+    { key: 'access_token', label: 'Access token', type: 'secret' },
+    { key: 'refresh_token', label: 'Refresh token', type: 'secret' },
+    { key: 'interval_min', label: 'Synchroniseren elke (min.)', type: 'number', default: 5 },
+  ],
+};
+
+async function refresh(cfg) {
+  if (!cfg.refresh_token || !cfg.client_id || !cfg.client_secret) throw new Error('Token verlopen en geen refresh token / client gegevens ingesteld');
+  const q = new URLSearchParams({ client_id: cfg.client_id, client_secret: cfg.client_secret, grant_type: 'refresh_token', refresh_token: cfg.refresh_token });
+  const r = await request(`${baseUrl(cfg.url)}/oauth2/token?${q}`, { method: 'POST' });
+  if (!r?.access_token) throw new Error('Token vernieuwen mislukt');
+  store.updateSecrets('aruba', { access_token: r.access_token, refresh_token: r.refresh_token || cfg.refresh_token });
+  cfg.access_token = r.access_token;
+  cfg.refresh_token = r.refresh_token || cfg.refresh_token;
+}
+
+async function api(cfg, path, params = {}) {
+  const url = `${baseUrl(cfg.url)}${path}?${new URLSearchParams(params)}`;
+  const call = () => request(url, { headers: { Authorization: `Bearer ${cfg.access_token}`, Accept: 'application/json' }, timeout: 20000 });
+  try {
+    if (!cfg.access_token) await refresh(cfg);
+    return await call();
+  } catch (e) {
+    if (e.status === 401) { await refresh(cfg); return call(); }
+    throw e;
+  }
+}
+
+async function all(cfg, path, key) {
+  const out = [];
+  for (let offset = 0; offset < 10000; offset += 1000) {
+    const r = await api(cfg, path, { limit: 1000, offset });
+    const items = r?.[key] || [];
+    out.push(...items);
+    if (items.length < 1000) break;
+  }
+  return out;
+}
+
+def.test = async (cfg) => {
+  const r = await api(cfg, '/monitoring/v2/aps', { limit: 1 });
+  return `Verbonden. ${r?.total ?? r?.count ?? 0} access points in Central.`;
+};
+
+const st = (s) => (String(s).toLowerCase() === 'up' ? 'online' : String(s).toLowerCase() === 'down' ? 'offline' : 'unknown');
+
+def.sync = async (cfg) => {
+  const aps = await all(cfg, '/monitoring/v2/aps', 'aps');
+  const sws = await all(cfg, '/monitoring/v1/switches', 'switches');
+  let created = 0;
+  for (const a of aps) {
+    const r = upsert({ source_key: `aruba:${a.serial}`, type: 'ap', name: a.name, ip: a.ip_address, mac: a.macaddr, serial: a.serial, model: a.model, merk: 'Aruba',
+      extra: { firmware: a.firmware_version, groep: a.group_name, site: a.site } });
+    if (r.created) created++;
+    setStatus(r.id, st(a.status), 'aruba', a.status, { clients: a.client_count, uptime_s: a.uptime });
+  }
+  for (const s of sws) {
+    const r = upsert({ source_key: `aruba:${s.serial}`, type: 'switch', name: s.name, ip: s.ip_address, mac: s.macaddr, serial: s.serial, model: s.model, merk: 'Aruba',
+      extra: { firmware: s.firmware_version, groep: s.group_name, site: s.site, switch_type: s.switch_type } });
+    if (r.created) created++;
+    setStatus(r.id, st(s.status), 'aruba', s.status, { uptime_s: s.uptime, poe_w: s.poe_consumption });
+  }
+  return `${aps.length} AP's en ${sws.length} switches bijgewerkt, ${created} nieuw.`;
+};
+
+// Poorten van één switch (op aanvraag vanuit het detailpaneel)
+def.switchPorts = async (cfg, serial, switchType) => {
+  const path = /cx|aoscx/i.test(switchType || '') ? `/monitoring/v1/cx_switches/${encodeURIComponent(serial)}/ports` : `/monitoring/v1/switches/${encodeURIComponent(serial)}/ports`;
+  const r = await api(cfg, path);
+  return (r?.ports || []).map((p) => ({
+    port: p.port_number || p.port, naam: p.name, status: p.status, snelheid: p.speed, vlan: p.vlan, poe: p.power_consumption, poe_status: p.poe_status,
+    buur: p.neighbour_name || p.lldp_neighbor || null,
+  }));
+};
+
+module.exports = def;

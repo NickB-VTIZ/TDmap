@@ -1,0 +1,92 @@
+<!DOCTYPE html>
+<html lang="nl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<title>TDmap</title>
+<link rel="stylesheet" href="/vendor/leaflet/leaflet.css">
+<link rel="stylesheet" href="/style.css">
+</head>
+<body>
+
+<div id="login" class="login hidden">
+  <form id="loginForm" class="login-card">
+    <h1 class="appName">TDmap</h1>
+    <p class="muted">Meld je aan met je TDmap-account.</p>
+    <label>Gebruikersnaam<input name="username" autocomplete="username" required></label>
+    <label>Wachtwoord<input name="password" type="password" autocomplete="current-password" required></label>
+    <button type="submit">Aanmelden</button>
+    <p id="loginError" class="error"></p>
+  </form>
+</div>
+
+<div id="setup" class="login hidden">
+  <form id="setupForm" class="login-card">
+    <h1>TDmap instellen</h1>
+    <p class="muted">Eerste gebruik. Maak de beheerder aan. De installatiecode staat in de logs van de container
+      (<code>docker logs tdmap</code>) en in <code>data/setup-code.txt</code>.</p>
+    <label>Installatiecode<input name="code" required autocomplete="off"></label>
+    <label>Gebruikersnaam beheerder<input name="username" required autocomplete="username"></label>
+    <label>Wachtwoord<input name="password" type="password" required autocomplete="new-password" minlength="12"></label>
+    <label>Herhaal wachtwoord<input name="password2" type="password" required autocomplete="new-password"></label>
+    <button type="submit">Beheerder aanmaken</button>
+    <p id="setupError" class="error"></p>
+  </form>
+</div>
+
+<div id="app" class="app hidden">
+  <header class="topbar">
+    <div class="brand appName">TDmap</div>
+    <select id="floorSelect" title="Verdieping"></select>
+    <div class="spacer"></div>
+    <label id="editToggleWrap" class="switch hidden" title="Toestellen verslepen en plaatsen">
+      <input type="checkbox" id="editToggle"><span>Bewerkmodus</span>
+    </label>
+    <button id="settingsBtn" class="ghost hidden">Instellingen</button>
+    <button id="accountBtn" class="ghost" title="Mijn account"></button>
+    <button id="logoutBtn" class="ghost">Afmelden</button>
+  </header>
+
+  <aside class="sidebar">
+    <div class="search">
+      <input id="search" type="search" placeholder="Zoek op naam, IP, lokaal, switch…" autocomplete="off">
+      <ul id="searchResults" class="results"></ul>
+    </div>
+    <section>
+      <h2>Lagen</h2>
+      <ul id="layers" class="layers"></ul>
+    </section>
+    <section>
+      <h2>Status</h2>
+      <ul id="statusSummary" class="legend small"></ul>
+    </section>
+    <section id="unplacedSection">
+      <h2>Nog te plaatsen <span id="unplacedCount" class="count"></span></h2>
+      <p class="muted small" id="unplacedHint">Zet de bewerkmodus aan en sleep een toestel naar zijn plek op de kaart.</p>
+      <ul id="unplaced" class="unplaced"></ul>
+    </section>
+  </aside>
+
+  <main id="map"></main>
+
+  <aside id="detail" class="detail hidden">
+    <button class="close" id="detailClose" aria-label="Sluiten">×</button>
+    <div id="detailBody"></div>
+  </aside>
+</div>
+
+<div id="modal" class="modal hidden" role="dialog" aria-modal="true">
+  <div class="modal-card">
+    <button class="close" id="modalClose" aria-label="Sluiten">×</button>
+    <div id="modalBody"></div>
+  </div>
+</div>
+
+<input type="file" id="importFile" accept=".xlsx" hidden>
+<div id="toast" class="toast hidden"></div>
+
+<script src="/vendor/leaflet/leaflet.js"></script>
+<script src="/app.js"></script>
+</body>
+</html>
