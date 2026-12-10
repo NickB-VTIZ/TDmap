@@ -18,15 +18,23 @@
     <label>Wachtwoord<input name="password" type="password" autocomplete="current-password" required></label>
     <button type="submit">Aanmelden</button>
     <p id="loginError" class="error"></p>
+    <button type="button" class="linkbtn" id="showMaster">Noodtoegang met masterwachtwoord</button>
+  </form>
+  <form id="masterForm" class="login-card hidden">
+    <h1>Noodtoegang</h1>
+    <p class="muted">Meld aan als beheerder met het masterwachtwoord uit <code>.env</code>. Elke poging wordt gelogd.</p>
+    <label>Masterwachtwoord<input name="password" type="password" autocomplete="off" required></label>
+    <button type="submit">Aanmelden</button>
+    <p id="masterError" class="error"></p>
+    <button type="button" class="linkbtn" id="showLogin">Terug</button>
   </form>
 </div>
 
 <div id="setup" class="login hidden">
   <form id="setupForm" class="login-card">
     <h1>TDmap instellen</h1>
-    <p class="muted">Eerste gebruik. Maak de beheerder aan. De installatiecode staat in de logs van de container
-      (<code>docker logs tdmap</code>) en in <code>data/setup-code.txt</code>.</p>
-    <label>Installatiecode<input name="code" required autocomplete="off"></label>
+    <p class="muted">Eerste gebruik. Bevestig met het masterwachtwoord uit <code>.env</code> en maak de beheerder aan.</p>
+    <label>Masterwachtwoord<input name="master" type="password" required autocomplete="off"></label>
     <label>Gebruikersnaam beheerder<input name="username" required autocomplete="username"></label>
     <label>Wachtwoord<input name="password" type="password" required autocomplete="new-password" minlength="12"></label>
     <label>Herhaal wachtwoord<input name="password2" type="password" required autocomplete="new-password"></label>

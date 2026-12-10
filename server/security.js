@@ -4,6 +4,7 @@ const path = require('path');
 const db = require('./db');
 const settings = require('./settings');
 const { sha256, randomToken } = require('./crypto');
+
 const { DATA_DIR } = require('./config');
 
 const COOKIE = 'tdmap_sid';
@@ -73,7 +74,7 @@ function destroySession(req, res) {
 function loadUser(req, res, next) {
   const t = req.cookies?.[COOKIE];
   if (t) {
-    const row = db.prepare(`SELECT u.id, u.username, u.role, u.can_view_cameras, u.disabled FROM sessions s
+    const row = db.prepare(`SELECT u.id, u.username, u.role, u.can_view_cameras, u.disabled, u.is_system FROM sessions s
       JOIN users u ON u.id = s.user_id WHERE s.token_hash = ? AND s.expires_at > datetime('now')`).get(sha256(t));
     if (row && !row.disabled) req.user = { ...row, can_view_cameras: !!row.can_view_cameras || row.role === 'admin' };
   }
@@ -86,15 +87,21 @@ const requireCameras = (req, res, next) => (req.user?.can_view_cameras ? next() 
 
 function pruneSessions() { db.prepare(`DELETE FROM sessions WHERE expires_at <= datetime('now')`).run(); }
 
-// --- eerste installatie: eenmalige code in de logs en in de datamap ---
-const SETUP_FILE = path.join(DATA_DIR, 'setup-code.txt');
-function needsSetup() { return db.prepare('SELECT COUNT(*) n FROM users').get().n === 0; }
-function setupCode() {
-  if (!needsSetup()) { if (fs.existsSync(SETUP_FILE)) fs.unlinkSync(SETUP_FILE); return null; }
-  if (!fs.existsSync(SETUP_FILE)) fs.writeFileSync(SETUP_FILE, randomToken(9), { mode: 0o600 });
-  return fs.readFileSync(SETUP_FILE, 'utf8').trim();
+// --- eerste installatie: kan enkel met het masterwachtwoord ---
+function needsSetup() { return db.prepare('SELECT COUNT(*) n FROM users WHERE is_system = 0').get().n === 0; }
+// oude installatiecode van versie 0.2.0 opruimen
+const OLD_SETUP = path.join(DATA_DIR, 'setup-code.txt');
+if (fs.existsSync(OLD_SETUP)) fs.unlinkSync(OLD_SETUP);
+
+// Systeemgebruiker voor noodtoegang met het masterwachtwoord (kan niet gewoon aanmelden)
+function masterUser() {
+  let u = db.prepare('SELECT * FROM users WHERE is_system = 1').get();
+  if (!u) {
+    db.prepare(`INSERT INTO users (username, hash, role, can_view_cameras, is_system) VALUES ('noodtoegang', '!', 'admin', 1, 1)`).run();
+    u = db.prepare('SELECT * FROM users WHERE is_system = 1').get();
+  }
+  return u;
 }
-function finishSetup() { if (fs.existsSync(SETUP_FILE)) fs.unlinkSync(SETUP_FILE); }
 
 function checkPassword(pw) {
   const min = settings.get('password_min_length');
@@ -105,5 +112,5 @@ function checkPassword(pw) {
 
 module.exports = {
   headers, csrf, hit, count, clear, createSession, destroySession, loadUser,
-  requireUser, requireAdmin, requireCameras, pruneSessions, needsSetup, setupCode, finishSetup, checkPassword,
+  requireUser, requireAdmin, requireCameras, pruneSessions, needsSetup, masterUser, checkPassword,
 };

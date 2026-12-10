@@ -8,10 +8,8 @@ services:
       - "3080:3080"
     volumes:
       - ./data:/data
-    # Geen .env nodig: alles stel je in via Instellingen in de app.
-    # Optioneel, voor extra bescherming van de opgeslagen wachtwoorden:
-    # environment:
-    #   - MASTER_KEY=een-lange-willekeurige-zin
+    # Enkel MASTER_PASSWORD staat in .env; al de rest stel je in via Instellingen in de app.
+    env_file: .env
     security_opt:
       - no-new-privileges:true
     read_only: true

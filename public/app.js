@@ -68,7 +68,7 @@
     e.preventDefault();
     const f = Object.fromEntries(new FormData(e.target));
     if (f.password !== f.password2) { $('setupError').textContent = 'Wachtwoorden komen niet overeen'; return; }
-    try { await api('POST', '/api/setup', { code: f.code.trim(), username: f.username, password: f.password }); location.reload(); }
+    try { await api('POST', '/api/setup', { master: f.master, username: f.username, password: f.password }); location.reload(); }
     catch (err) { $('setupError').textContent = err.message; }
   });
   $('loginForm').addEventListener('submit', async (e) => {
@@ -76,6 +76,14 @@
     const f = new FormData(e.target);
     try { await api('POST', '/api/login', { username: f.get('username'), password: f.get('password') }); location.reload(); }
     catch (err) { $('loginError').textContent = err.message; }
+  });
+  $('showMaster').onclick = () => { $('loginForm').classList.add('hidden'); $('masterForm').classList.remove('hidden'); };
+  $('showLogin').onclick = () => { $('masterForm').classList.add('hidden'); $('loginForm').classList.remove('hidden'); };
+  $('masterForm').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    $('masterError').textContent = 'Controleren…';
+    try { await api('POST', '/api/login/master', { password: new FormData(e.target).get('password') }); location.reload(); }
+    catch (err) { $('masterError').textContent = err.message; }
   });
   $('logoutBtn').onclick = async () => { await api('POST', '/api/logout'); location.reload(); };
 
@@ -359,6 +367,10 @@
 
   // mijn account
   $('accountBtn').onclick = () => {
+    if (state.me.is_system) {
+      openModal(`<h2>Noodtoegang</h2><p>Je bent aangemeld met het masterwachtwoord. Maak via Instellingen › Gebruikers een gewoon beheerdersaccount aan of reset er een, en meld daarna af.</p>`);
+      return;
+    }
     openModal(`<h2>Mijn account</h2>
       <p class="muted">${esc(state.me.username)} · ${state.me.role === 'admin' ? 'beheerder' : 'kijker'}${state.me.can_view_cameras ? ' · mag camerabeelden zien' : ''}</p>
       <form id="pwForm" class="form">

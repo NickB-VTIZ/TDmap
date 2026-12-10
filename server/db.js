@@ -1,9 +1,39 @@
+// Database: SQLite in één bestand, volledig versleuteld met SQLCipher (AES-256).
+// Er is geen netwerkverbinding naar de database; zonder MASTER_PASSWORD is het bestand onleesbaar.
 const path = require('path');
-const Database = require('better-sqlite3');
-const { DATA_DIR } = require('./config');
+const fs = require('fs');
+const Database = require('better-sqlite3-multiple-ciphers');
+const { DATA_DIR, DB_KEY } = require('./config');
 
-const db = new Database(path.join(DATA_DIR, 'tdmap.db'));
+const FILE = path.join(DATA_DIR, 'tdmap.db');
+const HEX = DB_KEY.toString('hex');
+
+function isPlaintext(f) {
+  if (!fs.existsSync(f) || fs.statSync(f).size < 16) return false;
+  const fd = fs.openSync(f, 'r'); const b = Buffer.alloc(16); fs.readSync(fd, b, 0, 16, 0); fs.closeSync(fd);
+  return b.toString('latin1').startsWith('SQLite format 3');
+}
+
+// Onversleutelde database van een vorige versie: eenmalig versleutelen
+if (isPlaintext(FILE)) {
+  const plain = new Database(FILE);
+  plain.pragma('journal_mode = DELETE');
+  plain.pragma("cipher = 'sqlcipher'");
+  plain.pragma(`hexrekey = '${HEX}'`);
+  plain.close();
+  console.log('Bestaande database is nu versleuteld.');
+}
+
+const db = new Database(FILE);
+db.pragma("cipher = 'sqlcipher'");
+db.pragma(`hexkey = '${HEX}'`);
+try { db.prepare('SELECT COUNT(*) FROM sqlite_master').get(); }
+catch {
+  console.error('\nTDmap kan de database niet openen: MASTER_PASSWORD klopt niet met deze database.\n');
+  process.exit(1);
+}
 db.pragma('journal_mode = WAL');
+db.pragma('secure_delete = ON');
 db.pragma('foreign_keys = ON');
 
 db.exec(`
@@ -91,5 +121,20 @@ function seedFloors() {
   }
 }
 seedFloors();
+
+// Migraties
+const cols = (t) => db.prepare(`PRAGMA table_info(${t})`).all().map((c) => c.name);
+if (!cols('users').includes('is_system')) db.exec('ALTER TABLE users ADD COLUMN is_system INTEGER DEFAULT 0');
+
+// Geheimen van koppelingen uit versie 0.2.0 omzetten naar de sleutel uit het masterwachtwoord
+{
+  const { encrypt, decrypt, LEGACY_FILE, LEGACY_KEY } = require('./crypto');
+  const old = db.prepare(`SELECT id, secrets FROM integrations WHERE secrets LIKE 'v1:%'`).all();
+  for (const r of old) {
+    try { db.prepare('UPDATE integrations SET secrets = ? WHERE id = ?').run(encrypt(decrypt(r.secrets)), r.id); }
+    catch { db.prepare('UPDATE integrations SET secrets = NULL WHERE id = ?').run(r.id); console.warn(`Geheimen van ${r.id} konden niet omgezet worden; vul ze opnieuw in.`); }
+  }
+  if (LEGACY_KEY) { fs.unlinkSync(LEGACY_FILE); console.log('Oude sleutel (.master-key) verwijderd.'); }
+}
 
 module.exports = db;

@@ -1,6 +1,6 @@
 {
   "name": "tdmap",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "TDmap: camera's, netwerk en gebouwbeheer van VTI Zandhoven op het grondplan",
   "main": "server/index.js",
   "private": true,
@@ -15,7 +15,7 @@
   },
   "dependencies": {
     "bcryptjs": "^3.0.3",
-    "better-sqlite3": "^13.2.0",
+    "better-sqlite3-multiple-ciphers": "^13.2.0",
     "cookie-parser": "^1.4.7",
     "exceljs": "^4.4.0",
     "express": "^5.3.0",

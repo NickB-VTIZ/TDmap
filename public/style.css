@@ -128,3 +128,4 @@ table.list th, table.list td { text-align: left; padding: 6px; border-bottom: 1p
 table.list th { color: var(--muted); font-weight: 500; font-size: 12px; }
 .form { display: grid; gap: 10px; max-width: 420px; }
 textarea.code { font-family: ui-monospace, Menlo, monospace; font-size: 12px; width: 100%; }
+.linkbtn { background: transparent; color: var(--muted); padding: 2px 0; font-size: 13px; text-align: left; text-decoration: underline; }

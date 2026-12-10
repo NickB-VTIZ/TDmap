@@ -183,11 +183,5 @@ integrations.start();
 
 app.listen(PORT, () => {
   console.log(`TDmap ${VERSION} luistert op poort ${PORT}`);
-  const code = sec.setupCode();
-  if (code) {
-    console.log('==================================================');
-    console.log(' Eerste installatie: open TDmap in je browser en');
-    console.log(` gebruik deze installatiecode: ${code}`);
-    console.log('==================================================');
-  }
+  if (sec.needsSetup()) console.log('Eerste installatie: open TDmap in je browser en maak de beheerder aan met het masterwachtwoord.');
 });

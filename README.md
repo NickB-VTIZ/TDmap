@@ -13,15 +13,18 @@ met live status en koppelingen naar de systemen erachter.
 
 ## Installatie
 
-Er is **geen `.env` nodig**. Alles (koppelingen, gebruikers, sessieduur, …) stel je in via **Instellingen** in de app.
+In `.env` staat enkel het **masterwachtwoord**. Al de rest (koppelingen, gebruikers, sessieduur, …) stel je in via **Instellingen** in de app.
 
 ```bash
+cp .env.example .env
+echo "MASTER_PASSWORD=$(openssl rand -base64 24)" > .env   # of zelf invullen, min. 16 tekens
 docker compose up -d
-docker logs tdmap        # toont de eenmalige installatiecode
 ```
 
-Open `http://<nas>:3080`, vul de installatiecode in en maak de eerste beheerder aan.
-De code staat ook in `data/setup-code.txt` en verdwijnt zodra de beheerder bestaat.
+Open `http://<nas>:3080`, vul het masterwachtwoord in en maak de eerste beheerder aan.
+
+> **Bewaar het masterwachtwoord ook in je wachtwoordkluis.** Zonder dat wachtwoord is de database (en elke back-up ervan) onleesbaar.
+> Het later wijzigen kan niet zomaar: de database is ermee versleuteld.
 
 Het image wordt bij elke push naar `main` door GitHub Actions gebouwd en gepubliceerd als
 `ghcr.io/nickb-vtiz/tdmap:latest` (en `:x.y.z` bij een tag `vx.y.z`).
@@ -34,19 +37,21 @@ Zet de app achter de Cloudflare Tunnel (bv. `tdmap.vtiz.be`). Cookies worden aut
 | Variabele | Standaard | Doel |
 |---|---|---|
 | `PORT` | `3080` | Poort in de container |
-| `MASTER_KEY` | (bestand `data/.master-key`) | Sleutel voor de versleutelde wachtwoorden van koppelingen. Zet je deze, dan volstaat een kopie van de datamap alleen niet om ze te ontsleutelen. **Niet meer wijzigen** zodra er koppelingen ingesteld zijn. |
+| `MASTER_PASSWORD` | – (verplicht) | Masterwachtwoord, min. 16 tekens |
 | `DATA_DIR` | `/data` | Datamap (database, sleutels) |
 
 ## Beveiliging
 
-- Eerste installatie enkel met een eenmalige code uit de containerlogs (geen open registratie).
+- **Database volledig versleuteld** (SQLCipher, AES-256) met een sleutel die met scrypt uit het masterwachtwoord wordt afgeleid. De database is een bestand in de container; er is geen databaseverbinding over het netwerk. Een gekopieerde datamap of back-up is zonder masterwachtwoord onleesbaar. Een onversleutelde database van een vorige versie wordt bij de start automatisch versleuteld.
+- Wachtwoorden en tokens van koppelingen zijn daarbovenop apart versleuteld (AES-256-GCM, eigen afgeleide sleutel) en gaan nooit terug naar de browser.
+- **Noodtoegang**: via "Noodtoegang met masterwachtwoord" op het aanmeldscherm meld je aan als beheerder, ook als alle accounts geblokkeerd zijn. Max. 5 pogingen per 15 min per IP; elke poging komt in de audit log en in de containerlogs.
+- Eerste installatie enkel met het masterwachtwoord (geen open registratie).
 - Wachtwoorden met bcrypt (cost 12), instelbare minimale lengte; gelijke responstijd bij onbestaande gebruikers.
 - Sessies: willekeurig token in een `HttpOnly`, `SameSite=Strict` cookie (`Secure` via HTTPS); in de database staat enkel de SHA-256-hash. Afmelden, blokkeren of wachtwoord wijzigen trekt sessies meteen in.
 - Rate limiting op aanmelden (per gebruiker+IP en per IP) en op de installatie.
 - CSRF: elke wijzigende API-call vereist de header `X-TDmap` en dezelfde origin.
 - Strikte headers: Content-Security-Policy (geen inline scripts, geen externe bronnen), `X-Frame-Options: DENY`, `nosniff`, `no-referrer`, HSTS via HTTPS.
 - Rollen: **beheerder** (alles) en **kijker** (alleen bekijken). Camerabeelden enkel voor beheerders en kijkers met het vinkje "Mag camerabeelden zien" (camerawet); elke snapshot wordt gelogd.
-- Wachtwoorden en tokens van koppelingen versleuteld met AES-256-GCM; ze gaan nooit terug naar de browser.
 - Audit log van aanmeldingen, wijzigingen, imports, koppelingen en camerabeelden (bewaartermijn instelbaar).
 - Container draait als niet-root, met read-only bestandssysteem en `no-new-privileges`.
 
