@@ -84,6 +84,12 @@ Een actieve koppeling synchroniseert automatisch volgens haar interval.
 
 Aanpassen of uitbreiden: elke koppeling is één bestand in `server/integrations/` met `fields`, `test()` en `sync()`.
 
+## Racks, poortkleuren en verbindingen
+
+- **Racks**: knop *Racks* → *+ Nieuw rack*. Per rack voeg je switches en patchpanelen toe, verander je de volgorde (↑ ↓) en bewerk je de labels van een patchpaneel. Panelen die je in de app aanpast, overschrijft een nieuwe Excel-import niet.
+- **Poortkleuren** volgen de legende van de netwerk-Excel: rood = AP, paars = camera, blauw = uplink/switch, groen = gebouwbeheer, oranje = ongekend. De rol komt uit het aangesloten toestel, de LLDP-buur (Aruba) of het Excel-label. Poorten zonder die info krijgen de kleur van hun VLAN. TDmap leert die koppeling zelf, of je legt ze vast in *Instellingen › Algemeen › VLAN-kleuren* (bv. `10=ap, 20=camera, 30=gebouw`).
+- **Verbindingen** op de kaart: lijn van switch naar toestel. Doorlopend = live (Aruba LLDP), gestreept = volgens de Excel. Klik een toestel aan om enkel zijn verbindingen te tonen.
+
 ## Barracuda instellen
 
 Alles in de **boxconfiguratie van de firewall in de Control Center**, telkens afsluiten met *Send Changes* en *Activate*.

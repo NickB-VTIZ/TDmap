@@ -129,6 +129,10 @@ if (!cols('devices').includes('rack')) db.exec('ALTER TABLE devices ADD COLUMN r
 db.exec(`CREATE TABLE IF NOT EXISTS patchpanels (
   id INTEGER PRIMARY KEY, rack TEXT NOT NULL, name TEXT NOT NULL, sort INTEGER DEFAULT 0, ports TEXT NOT NULL
 )`);
+if (!cols('patchpanels').includes('manual')) db.exec('ALTER TABLE patchpanels ADD COLUMN manual INTEGER DEFAULT 0');
+db.exec(`CREATE TABLE IF NOT EXISTS racks (
+  name TEXT PRIMARY KEY, room_code TEXT, units INTEGER DEFAULT 42, note TEXT, created_at TEXT DEFAULT CURRENT_TIMESTAMP
+)`);
 
 // Geheimen van koppelingen uit versie 0.2.0 omzetten naar de sleutel uit het masterwachtwoord
 {

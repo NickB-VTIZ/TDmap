@@ -212,3 +212,22 @@ table.list th { color: var(--muted); font-weight: 500; font-size: 12px; }
   .actions button:not(.icon) { padding: 6px 8px; font-size: 13px; }
   .stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
+
+/* rollen / VLAN-kleuren (zoals de netwerk-Excel) */
+.cell.role { background: color-mix(in srgb, var(--rc) 16%, #fff); border-color: color-mix(in srgb, var(--rc) 55%, #fff); box-shadow: inset 0 3px 0 var(--rc); }
+.cell.role .l1 { color: color-mix(in srgb, var(--rc) 70%, #000); }
+.cell .vl { font-style: normal; font-size: 8.5px; font-weight: 700; color: #fff; background: var(--rc, #90a4ae); border-radius: 3px; padding: 0 3px; margin-left: auto; margin-right: 2px; }
+.rdot { display: inline-block; width: 9px; height: 9px; border-radius: 50%; margin-right: 6px; vertical-align: middle; }
+.sw.links { background: linear-gradient(90deg, #e53935 0 33%, #8e44ad 33% 66%, #1e88e5 66%); }
+ul.links { list-style: none; margin: 0; padding: 0; }
+ul.links li { display: flex; align-items: center; gap: 4px; padding: 5px 2px; border-bottom: 1px solid var(--line, #e6ebf0); cursor: pointer; font-size: 13px; }
+ul.links li:hover { background: #f3f6fa; }
+/* rackbeheer */
+.rack-tools { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 12px; align-items: center; }
+.unit-tools { display: inline-flex; gap: 4px; }
+.unit-tools button { padding: 2px 8px; min-width: 28px; }
+.pp-edit { display: grid; grid-template-columns: repeat(auto-fill, minmax(120px, 1fr)); gap: 6px; max-height: 50vh; overflow: auto; }
+.pp-edit label { font-size: 11px; color: var(--muted); display: grid; gap: 2px; }
+.pp-edit input { font-size: 12px; padding: 4px 6px; }
+.row-btn { display: flex; width: 100%; gap: 8px; align-items: center; text-align: left; padding: 8px 10px; border: 1px solid #e3e8ee; border-radius: 8px; background: #fff; margin-bottom: 6px; cursor: pointer; font: inherit; }
+.row-btn:hover { background: #f3f6fa; border-color: var(--accent); }

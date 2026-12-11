@@ -238,9 +238,13 @@ function autoPlace() {
   const upd = db.prepare('UPDATE devices SET floor_id=?, x=?, y=?, room_code=?, auto_placed=1 WHERE id=?');
   let placed = 0;
   db.transaction(() => {
+    const rackRoom = new Map(db.prepare('SELECT name, room_code FROM racks WHERE room_code IS NOT NULL').all().map((r) => [r.name, r.room_code]));
     for (const d of todo) {
+      // switches: lokaal van het rack, anders de racknaam ("Rack F105" → F105)
+      const locs = d.type === 'switch' ? [rackRoom.get(d.rack), d.rack, d.locatie].filter(Boolean).map((l) => String(l).replace(/^rack\s+/i, '')) : [d.locatie];
       for (const f of floors) {
-        const room = matchRoom(d.locatie, d.gebouw, f.idx);
+        let room = null;
+        for (const l of locs) { room = matchRoom(l, d.gebouw, f.idx); if (room) break; }
         if (!room) continue;
         const key = `${f.id}|${room.code}`;
         const k = perRoom.get(key) || 0;
@@ -297,9 +301,11 @@ async function importWorkbook(buffer) {
   // patchpanelen per rack vervangen door wat in de Excel staat
   const pps = parseWorkbook.lastPatchpanels || [];
   db.transaction(() => {
-    for (const rack of new Set(pps.map((p) => p.rack))) db.prepare('DELETE FROM patchpanels WHERE rack = ?').run(rack);
+    // in de app aangepaste of toegevoegde patchpanelen (manual = 1) blijven staan
+    for (const rack of new Set(pps.map((p) => p.rack))) db.prepare('DELETE FROM patchpanels WHERE rack = ? AND COALESCE(manual, 0) = 0').run(rack);
     const ins2 = db.prepare('INSERT INTO patchpanels (rack, name, sort, ports) VALUES (?,?,?,?)');
-    for (const p of pps) ins2.run(p.rack, p.name, p.sort, JSON.stringify({ label2Name: p.label2Name, ports: p.ports }));
+    const kept = db.prepare('SELECT 1 FROM patchpanels WHERE rack = ? AND name = ? AND manual = 1');
+    for (const p of pps) if (!kept.get(p.rack, p.name)) ins2.run(p.rack, p.name, p.sort, JSON.stringify({ label2Name: p.label2Name, ports: p.ports }));
   })();
   const placed = autoPlace();
   return { imported: n, autoPlaced: placed, patchpanels: pps.length };
@@ -346,4 +352,4 @@ function importApList(text) {
   return { rows: rows.length, updated, created, autoPlaced: autoPlace() };
 }
 
-module.exports = { importWorkbook, parseWorkbook, matchRoom, roomIndex, importApList };
+module.exports = { importWorkbook, parseWorkbook, matchRoom, roomIndex, importApList, autoPlace };

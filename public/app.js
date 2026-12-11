@@ -36,7 +36,7 @@
   const state = {
     me: null, floors: [], floor: null, devices: [], markers: new Map(), layers: {},
     visible: new Set(Object.keys(TYPES)), statusFilter: new Set(Object.keys(STATUS)),
-    editing: false, selected: null, traffic: { devices: {}, top: [] }, fw: { devices: {} }, showTraffic: true, showClients: true, showLabels: false, rank: new Map(),
+    editing: false, selected: null, traffic: { devices: {}, top: [] }, fw: { devices: {} }, showTraffic: true, showClients: true, showLabels: false, showLinks: true, links: [], vlanRoles: new Map(), rank: new Map(),
   };
   const $ = (id) => document.getElementById(id);
   const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -68,6 +68,7 @@
     $('floorTabs').innerHTML = state.floors.map((f) => `<button data-f="${esc(f.id)}">${esc(f.name)}</button>`).join('');
     $('floorTabs').querySelectorAll('button').forEach((b) => { b.onclick = () => showFloor(b.dataset.f); });
     initMap();
+    await loadLinks();
     showFloor(state.floors[0].id);
     refreshTraffic();
     setInterval(refreshDevices, 30e3);
@@ -104,6 +105,7 @@
     if (state.editing || document.hidden) return;
     try {
       state.devices = await api('GET', '/api/devices');
+      await loadLinks();
       renderAll();
       const d = state.devices.find((x) => x.id === state.selected);
       if (d && !$('detail').classList.contains('hidden') && !$('detailBody').querySelector('form')) showDevice(d, true);
@@ -146,7 +148,7 @@
   };
 
   // ---------- kaart ----------
-  let map, overlay, roomLayer, heatLayer;
+  let map, overlay, roomLayer, heatLayer, linkLayer;
   let addMode = false;
   const toLL = (x, y) => L.latLng(-y, x);
   const fromLL = (ll) => ({ x: ll.lng, y: -ll.lat });
@@ -157,6 +159,8 @@
     for (const t of Object.keys(TYPES)) state.layers[t] = L.layerGroup().addTo(map);
     roomLayer = L.layerGroup().addTo(map);
     heatLayer = L.layerGroup().addTo(map);
+    map.createPane('links').style.zIndex = 450;
+    linkLayer = L.layerGroup().addTo(map);
     map.on('click', (e) => { if (state.editing && addMode) return addAt(fromLL(e.latlng)); closeDetail(); });
     const el = map.getContainer();
     el.addEventListener('dragover', (e) => { if (state.editing) e.preventDefault(); });
@@ -230,8 +234,103 @@
     return Math.max(Number(d.metrics?.clients) || 0, state.traffic.clients_per_device?.[d.id] || 0);
   }
 
+
+  // ---------- rollen (kleuren zoals in de netwerk-Excel) ----------
+  const ROLES = {
+    ap: { label: 'AP', color: '#e53935' },
+    camera: { label: 'Camera', color: '#8e44ad' },
+    uplink: { label: 'Uplink / switch', color: '#1e88e5' },
+    gebouw: { label: 'Gebouwbeheer', color: '#7cb342' },
+    overig: { label: 'Ander toestel', color: '#78909c' },
+    ongekend: { label: 'Ongekend', color: '#fb8c00' },
+  };
+  const ROLE_ALIAS = { ap: 'ap', aps: 'ap', wifi: 'ap', camera: 'camera', cam: 'camera', cams: 'camera', uplink: 'uplink', switch: 'uplink', sw: 'uplink', gebouw: 'gebouw', gbs: 'gebouw', shelly: 'gebouw', loxone: 'gebouw', overig: 'overig', ongekend: 'ongekend' };
+  const typeRole = (t) => (t === 'ap' ? 'ap' : t === 'camera' ? 'camera' : t === 'switch' ? 'uplink' : ['shelly', 'loxone', 'modbus', 'sma'].includes(t) ? 'gebouw' : t ? 'overig' : null);
+  const labelRole = (l) => {
+    const s = String(l || '').trim();
+    if (!s) return null;
+    if (/^ap\b|^ap\d|_ap_/i.test(s)) return 'ap';
+    if (/^cam|camera/i.test(s)) return 'camera';
+    if (/^(sw|switch|uplink|blok|vtiz|vtid|vtie|vtib)|sw\d/i.test(s)) return 'uplink';
+    if (/meter|shelly|loxone|knx|hvac|zonne|sma/i.test(s)) return 'gebouw';
+    return 'overig';
+  };
+  const norm = (s) => String(s || '').trim().toLowerCase();
+  function deviceByName(n) {
+    const k = norm(n);
+    if (!k) return null;
+    return state.devices.find((d) => norm(d.name) === k || norm(d.extra?.excel_naam) === k || norm(d.extra?.aruba_naam) === k || d.ip === n) || null;
+  }
+  // rol van een poort zonder VLAN-kennis
+  function directRole({ lab, dev, live }) {
+    if (dev) return typeRole(dev.type);
+    if (live?.buur) { const t = deviceByName(live.buur); return t ? typeRole(t.type) : labelRole(live.buur); }
+    return labelRole(lab?.label);
+  }
+  function portRole(p) {
+    const vlan = p.live?.vlan != null ? String(p.live.vlan).split(',')[0].trim() : '';
+    const r = directRole(p) || (vlan && state.vlanRoles.get(vlan)) || (p.live && /up/i.test(p.live.status) ? 'ongekend' : null);
+    return r;
+  }
+  // VLAN → rol: eerst de instelling, anders aangeleerd uit poorten waarvan de rol vaststaat
+  function learnVlans(setting) {
+    const m = new Map();
+    const votes = new Map();
+    for (const s of state.devices.filter((d) => d.type === 'switch')) {
+      for (const p of switchPorts(s)) {
+        const v = p.live?.vlan != null ? String(p.live.vlan).split(',')[0].trim() : '';
+        const r = v && directRole(p);
+        if (!r || r === 'overig') continue;
+        const c = votes.get(v) || {}; c[r] = (c[r] || 0) + 1; votes.set(v, c);
+      }
+    }
+    for (const [v, c] of votes) {
+      const [best, n] = Object.entries(c).sort((a, b) => b[1] - a[1])[0];
+      if (n >= 2 && best !== 'uplink') m.set(v, best);
+    }
+    for (const part of String(setting || '').split(/[,;\n]/)) {
+      const [v, r] = part.split('=').map((x) => x.trim());
+      if (v && ROLE_ALIAS[norm(r)]) m.set(v, ROLE_ALIAS[norm(r)]);
+    }
+    state.vlanRoles = m;
+  }
+  const vlanOf = (role) => [...state.vlanRoles].filter(([, r]) => r === role).map(([v]) => v);
+  function roleLegend() {
+    return `<div class="legend-row">${Object.entries(ROLES).map(([k, r]) => `<span><i style="background:${r.color}"></i>${r.label}${vlanOf(k).length ? ` · VLAN ${vlanOf(k).join(', ')}` : ''}</span>`).join('')}
+      <span><i style="background:#eef1f4;border-style:dashed"></i>Vrij</span><span><i style="background:#fff;box-shadow:inset 0 -3px 0 var(--ok)"></i>Link up</span></div>`;
+  }
+
+  // ---------- verbindingen ----------
+  async function loadLinks() {
+    try { const r = await api('GET', '/api/links'); state.links = r.links || []; learnVlans(r.vlanRollen); } catch { state.links = []; }
+  }
+  const byId = (id) => state.devices.find((d) => d.id === id);
+  function renderLinks() {
+    if (!linkLayer) return;
+    linkLayer.clearLayers();
+    if (!state.showLinks) return;
+    const sel = state.selected;
+    for (const l of state.links) {
+      const a = byId(l.from), b = byId(l.to);
+      if (!a || !b || a.x == null || b.x == null || a.floor_id !== state.floor.id || b.floor_id !== state.floor.id) continue;
+      if (!state.visible.has(a.type) || !state.visible.has(b.type)) continue;
+      const hit = sel && (sel === a.id || sel === b.id);
+      const role = l.kind === 'uplink' ? 'uplink' : typeRole(l.kind);
+      const color = (ROLES[role] || ROLES.overig).color;
+      L.polyline([toLL(a.x, a.y), toLL(b.x, b.y)], {
+        pane: 'links', color, weight: hit ? 4 : role === 'uplink' ? 3 : 2, opacity: sel ? (hit ? 0.95 : 0.12) : 0.55,
+        dashArray: l.via.includes('live') ? null : '6 5', interactive: true,
+      }).bindTooltip(`${esc(a.name)}${l.port ? ' poort ' + esc(l.port) : ''} → ${esc(b.name)}${l.via.includes('live') ? ' (live)' : ' (Excel)'}`, { sticky: true })
+        .on('click', (e) => { L.DomEvent.stop(e); select(b.id === sel ? a.id : b.id); }).addTo(linkLayer);
+    }
+  }
+  function linksOf(id) {
+    return state.links.filter((l) => l.from === id || l.to === id).map((l) => ({ ...l, other: byId(l.from === id ? l.to : l.from) })).filter((l) => l.other);
+  }
+
   function renderAll() {
     renderHeat();
+    renderLinks();
     for (const lg of Object.values(state.layers)) lg.clearLayers();
     state.markers.clear();
     for (const d of state.devices) {
@@ -293,6 +392,7 @@
   toggleBtn('tTraffic', 'showTraffic');
   toggleBtn('tLabels', 'showLabels');
   toggleBtn('tClients', 'showClients');
+  toggleBtn('tLinks', 'showLinks');
 
   async function moveDevice(id, p) {
     try {
@@ -392,6 +492,7 @@
       ${['ap', 'switch'].includes(d.type) ? `<div id="liveWrap">${liveBlock(d)}</div>` : ''}
       ${d.auto_placed ? `<div class="note">Automatisch geplaatst op basis van de locatie in Excel. Klopt de plek?${isAdmin() ? ' Bevestig of versleep in Bewerken.' : ''}</div>` : ''}
       <dl>${rows}${extra}</dl>
+      ${linksOf(d.id).length ? `<h2 class="sub">Verbonden met</h2><ul class="links">${linksOf(d.id).map((l) => `<li data-dev="${l.other.id}">${stDot(l.other.status)}<span class="rdot" style="background:${(ROLES[l.kind === 'uplink' ? 'uplink' : typeRole(l.other.type)] || ROLES.overig).color}"></span>${esc(l.other.name)}${l.port ? ` <span class="muted small">poort ${esc(l.port)}</span>` : ''}${l.via.includes('live') ? '' : ' <span class="muted small">(Excel)</span>'}</li>`).join('')}</ul>` : ''}
       ${metrics ? `<h2 class="sub">Live waarden</h2><dl>${metrics}</dl>` : ''}
       ${d.notes ? `<div class="note">${esc(d.notes)}</div>` : ''}
       ${link}
@@ -407,6 +508,7 @@
         ${d.x != null ? '<button class="ghost" id="aUnplace">Van kaart halen</button>' : ''}
       </div>` : ''}`;
     $('detail').classList.remove('hidden');
+    $('detailBody').querySelectorAll('ul.links [data-dev]').forEach((c) => { c.onclick = () => select(Number(c.dataset.dev)); });
     if ($('aSnap')) $('aSnap').onclick = async () => {
       $('snapWrap').innerHTML = '<p class="muted small">Beeld ophalen…</p>';
       try {
@@ -532,6 +634,7 @@
 
   // Alle poorten van een switch samen: label en locatie uit Excel, gekoppeld toestel, live status uit Aruba
   function switchPorts(s, live) {
+    live = live || s.extra?.live_ports;
     const n = portCount(s, live);
     const labels = new Map((s.extra?.poorten || []).map((p) => [portNr(p.poort), p]));
     const names = [s.name, s.extra?.excel_naam].filter(Boolean);
@@ -539,17 +642,21 @@
     const liveMap = new Map((live || []).map((p) => [portNr(p.port), p]));
     return Array.from({ length: n }, (_, i) => {
       const nr = String(i + 1);
-      return { nr, lab: labels.get(nr), dev: devs.get(nr), live: liveMap.get(nr) };
+      const lv = liveMap.get(nr);
+      return { nr, lab: labels.get(nr), dev: devs.get(nr) || (lv?.buur ? deviceByName(lv.buur) : null), live: lv };
     });
   }
 
-  function cellHtml({ nr, lab, dev, live }) {
-    const kind = portKind(lab?.label || dev?.type);
-    const cls = ['cell', !lab && !dev ? 'empty' : '', kind, dev ? 'has-dev' : '', live ? (/up/i.test(live.status) ? 'up' : 'down') : ''].join(' ');
-    const tip = [`Poort ${nr}`, lab && `${lab.label}${lab.locatie ? ' · ' + lab.locatie : ''}`, dev && `${dev.name} (${STATUS[dev.status] || 'onbekend'})`,
-      live && `Live: ${live.status}${live.vlan ? ' · VLAN ' + live.vlan : ''}${live.poe ? ' · PoE ' + live.poe : ''}${live.buur ? ' · ' + live.buur : ''}`].filter(Boolean).join('\n');
-    return `<div class="${cls}" ${dev ? `data-dev="${dev.id}"` : ''} title="${esc(tip)}"><span class="nr">${nr}${dev ? stDot(dev.status) : ''}</span>
-      <span class="l1">${esc(lab?.label || (dev ? dev.name : ''))}</span><span class="l2">${esc(lab?.locatie || dev?.room_code || '')}</span></div>`;
+  function cellHtml(p) {
+    const { nr, lab, dev, live } = p;
+    const role = portRole(p);
+    const up = live && /up/i.test(live.status);
+    const cls = ['cell', !lab && !dev && !up ? 'empty' : '', role ? 'role' : '', dev ? 'has-dev' : '', live ? (up ? 'up' : 'down') : ''].join(' ');
+    const tip = [`Poort ${nr}`, role && ROLES[role].label, lab && `${lab.label}${lab.locatie ? ' · ' + lab.locatie : ''}`, dev && `${dev.name} (${STATUS[dev.status] || 'onbekend'})`,
+      live && `Live: ${live.status}${live.vlan ? ' · VLAN ' + live.vlan : ''}${live.poe ? ' · PoE ' + live.poe + ' W' : ''}${live.buur ? ' · ' + live.buur : ''}`].filter(Boolean).join('\n');
+    const l1 = lab?.label || dev?.name || (live?.buur ? String(live.buur).replace(/^VTIKOBA_/i, '') : '');
+    return `<div class="${cls}" ${role ? `style="--rc:${ROLES[role].color}"` : ''} ${dev ? `data-dev="${dev.id}"` : ''} title="${esc(tip)}"><span class="nr">${nr}${live?.vlan ? `<em class="vl">${esc(String(live.vlan).split(',')[0])}</em>` : ''}${dev ? stDot(dev.status) : ''}</span>
+      <span class="l1">${esc(l1)}</span><span class="l2">${esc(lab?.locatie || dev?.room_code || '')}</span></div>`;
   }
 
   // Frontpaneel zoals in de Excel: oneven poorten boven, even poorten onder
@@ -560,7 +667,7 @@
 
   function patchFront(p) {
     const ports = p.ports || [];
-    return `<div class="pp" style="--cols:${Math.max(12, ports.length)}">${ports.map((x) => `<div class="cell ${!x.label && !x.label2 ? 'empty' : ''} ${portKind(x.label)}" title="${esc(`Poort ${x.poort}${x.label ? ' · ' + x.label : ''}${x.label2 ? ' · ' + x.label2 : ''}`)}">
+    return `<div class="pp" style="--cols:${Math.max(12, ports.length)}">${ports.map((x) => `<div class="cell ${!x.label && !x.label2 ? 'empty' : 'role'}" ${labelRole(x.label) ? `style="--rc:${ROLES[labelRole(x.label)].color}"` : ''} title="${esc(`Poort ${x.poort}${x.label ? ' · ' + x.label : ''}${x.label2 ? ' · ' + x.label2 : ''}`)}">
       <span class="nr">${x.poort}</span><span class="l1">${esc(x.label || '')}</span><span class="l2">${esc(x.label2 || '')}</span></div>`).join('')}</div>`;
   }
 
@@ -572,9 +679,9 @@
   async function showSwitch(d, keep) {
     $('detail').classList.add('wide');
     const ports = switchPorts(d);
-    const used = ports.filter((p) => p.lab || p.dev).length;
-    const aps = ports.filter((p) => portKind(p.lab?.label) === 't-ap' || p.dev?.type === 'ap').length;
-    const cams = ports.filter((p) => portKind(p.lab?.label) === 't-camera' || p.dev?.type === 'camera').length;
+    const used = ports.filter((p) => p.dev || (p.live ? /up/i.test(p.live.status) : p.lab)).length;
+    const aps = ports.filter((p) => portRole(p) === 'ap').length;
+    const cams = ports.filter((p) => portRole(p) === 'camera').length;
     const tr = state.traffic.devices?.[d.id];
     const m = d.metrics || {};
     const fields = [['IP-adres', d.ip], ['Model', d.model], ['Serienummer', d.serial], ['MAC', d.mac], ['Firmware', d.extra?.firmware], ['Rack', d.rack],
@@ -591,7 +698,7 @@
         <div class="stat"><b style="color:${tr ? rateColor(tr.bps) : 'inherit'}">${tr ? fmtRate(tr.bps) : '–'}</b><span>internetverkeer${cams ? ` · ${cams} camera's` : ''}</span></div>
       </div>
       <h2 class="sub">Frontpaneel ${d.serial ? '<span id="liveState" class="muted small">live status ophalen…</span>' : '<span class="muted small">(live status na synchronisatie met Aruba)</span>'}</h2>
-      <div id="swFront">${switchFront(d)}</div>
+      <div id="swFront">${switchFront(d)}</div>${roleLegend()}
       <dl>${fields.map(([k, v]) => `<dt>${k}</dt><dd>${esc(v)}</dd>`).join('')}</dl>
       <h2 class="sub">Poorten</h2>
       <div style="max-height:300px;overflow:auto"><table class="mini" id="swTable"></table></div>
@@ -602,7 +709,7 @@
     const table = (live) => {
       const rows = switchPorts(d, live).filter((p) => p.lab || p.dev || p.live);
       $('swTable').innerHTML = `<tr><th>Poort</th><th>Label (Excel)</th><th>Locatie</th><th>Toestel</th><th>Live</th></tr>${rows.map((p) =>
-        `<tr class="${p.dev ? 'click' : ''}" ${p.dev ? `data-dev="${p.dev.id}"` : ''}><td>${p.nr}</td><td>${esc(p.lab?.label || '')}</td><td>${esc(p.lab?.locatie || p.dev?.room_code || '')}</td>
+        `<tr class="${p.dev ? 'click' : ''}" ${p.dev ? `data-dev="${p.dev.id}"` : ''}><td><span class="rdot" style="background:${(ROLES[portRole(p)] || { color: 'transparent' }).color}"></span>${p.nr}</td><td>${esc(p.lab?.label || '')}</td><td>${esc(p.lab?.locatie || p.dev?.room_code || '')}</td>
         <td>${p.dev ? `${stDot(p.dev.status)} ${esc(p.dev.name)}` : ''}</td><td class="small">${p.live ? esc([p.live.status, p.live.vlan && 'VLAN ' + p.live.vlan, p.live.poe && p.live.poe + ' W', p.live.buur].filter(Boolean).join(' · ')) : ''}</td></tr>`).join('')}`;
       bindCells($('swTable')); bindCells($('swFront'));
     };
@@ -618,6 +725,7 @@
       try {
         const live = keep && state.livePorts?.id === d.id ? state.livePorts.ports : await api('GET', `/api/devices/${d.id}/ports`);
         state.livePorts = { id: d.id, ports: live };
+        d.extra = { ...(d.extra || {}), live_ports: live };
         if (state.selected !== d.id) return;
         $('swFront').innerHTML = switchFront(d, live); table(live);
         $('liveState').textContent = `live status van ${new Date().toLocaleTimeString('nl-BE')}`;
@@ -633,34 +741,143 @@
     $('racks').classList.remove('hidden');
     $('racksBody').innerHTML = '<p class="muted">Laden…</p>';
     try { racksCache = await api('GET', '/api/racks'); } catch (e) { $('racksBody').innerHTML = `<p class="error">${esc(e.message)}</p>`; return; }
-    if (!racksCache.length) { $('racksBody').innerHTML = '<p class="muted">Nog geen racks. Importeer de netwerk-Excel of synchroniseer Aruba Central.</p>'; $('rackTabs').innerHTML = ''; return; }
     const focusRack = focusId && racksCache.find((r) => r.switches.some((s) => s.id === focusId));
-    rackShown = focusRack?.rack || (racksCache.some((r) => r.rack === rackShown) ? rackShown : racksCache[0].rack);
-    $('rackTabs').innerHTML = racksCache.map((r) => `<button class="chip ${r.rack === rackShown ? 'on' : ''}" data-r="${esc(r.rack)}">${esc(r.rack)} <span class="n">${r.switches.length} sw · ${r.units.filter((u) => u.kind === 'patch').length} patch</span></button>`).join('');
+    rackShown = focusRack?.rack || (racksCache.some((r) => r.rack === rackShown) ? rackShown : racksCache[0]?.rack);
+    $('rackTabs').innerHTML = racksCache.map((r) => `<button class="chip ${r.rack === rackShown ? 'on' : ''}" data-r="${esc(r.rack)}">${esc(r.rack)} <span class="n">${r.switches.length} sw · ${r.units.filter((u) => u.kind === 'patch').length} patch</span></button>`).join('')
+      + (isAdmin() ? '<button class="chip" id="rackNew">+ Nieuw rack</button>' : '');
     $('rackTabs').querySelectorAll('[data-r]').forEach((b) => { b.onclick = () => { rackShown = b.dataset.r; drawRack(); $('rackTabs').querySelectorAll('[data-r]').forEach((x) => x.classList.toggle('on', x.dataset.r === rackShown)); }; });
+    if ($('rackNew')) $('rackNew').onclick = () => rackForm();
+    if (!racksCache.length) { $('racksBody').innerHTML = '<p class="muted">Nog geen racks. Maak er een aan, importeer de netwerk-Excel of synchroniseer Aruba Central.</p>'; return; }
     drawRack(focusId);
   }
+
+  function rackForm(r) {
+    const m = r?.meta || {};
+    openModal(`<h2>${r ? 'Rack bewerken' : 'Nieuw rack'}</h2>
+      <form id="rackF" class="form" style="max-width:420px">
+        <label>Naam<input name="name" required maxlength="60" value="${esc(r?.rack || '')}" placeholder="bv. B012"></label>
+        <label>Lokaal (code op de kaart)<input name="room_code" maxlength="60" value="${esc(m.room_code || '')}"></label>
+        <label>Opmerking<input name="note" maxlength="60" value="${esc(m.note || '')}"></label>
+        <div class="row"><button class="primary">${r ? 'Opslaan' : 'Aanmaken'}</button></div><p id="rackMsg" class="result"></p>
+      </form>`);
+    $('rackF').onsubmit = async (e) => {
+      e.preventDefault();
+      const f = Object.fromEntries(new FormData(e.target));
+      try {
+        if (r) await api('PUT', `/api/racks/${encodeURIComponent(r.rack)}`, f); else await api('POST', '/api/racks', f);
+        rackShown = f.name; closeModal(); state.devices = await api('GET', '/api/devices'); openRacks();
+      } catch (err) { $('rackMsg').className = 'result err'; $('rackMsg').textContent = err.message; }
+    };
+  }
+
+  function patchForm(rack, p) {
+    const ports = p?.ports || [];
+    const n = ports.length || 24;
+    const portInputs = (cnt) => Array.from({ length: cnt }, (_, i) => {
+      const x = ports.find((q) => Number(q.poort) === i + 1) || {};
+      return `<label>Poort ${i + 1}<input data-p="${i + 1}" data-k="label" value="${esc(x.label || '')}" placeholder="label"><input data-p="${i + 1}" data-k="label2" value="${esc(x.label2 || '')}" placeholder="2e regel"></label>`;
+    }).join('');
+    openModal(`<h2>${p ? 'Patchpaneel bewerken' : 'Patchpaneel toevoegen'} <span class="muted small">${esc(rack)}</span></h2>
+      <form id="ppF" class="form">
+        <div class="row"><label>Naam<input name="name" required maxlength="60" value="${esc(p?.name || 'patch' + ((racksCache.find((r) => r.rack === rack)?.units.filter((u) => u.kind === 'patch').length || 0) + 1))}"></label>
+        <label>Aantal poorten<input name="poorten" type="number" min="1" max="48" value="${n}"></label></div>
+        <p class="muted small">Tip: begin een label met AP, CAM, SW of Meter voor de juiste kleur.</p>
+        <div class="pp-edit" id="ppPorts">${portInputs(n)}</div>
+        <div class="row"><button class="primary">Opslaan</button></div><p id="ppMsg" class="result"></p>
+      </form>`);
+    $('ppF').poorten.onchange = (e) => {
+      const cur = collect(); ports.splice(0, ports.length, ...cur);
+      $('ppPorts').innerHTML = portInputs(Math.min(48, Math.max(1, Number(e.target.value) || 24)));
+    };
+    function collect() {
+      const map = new Map();
+      $('ppPorts').querySelectorAll('input[data-p]').forEach((i) => { const o = map.get(i.dataset.p) || { poort: Number(i.dataset.p) }; o[i.dataset.k] = i.value; map.set(i.dataset.p, o); });
+      return [...map.values()];
+    }
+    $('ppF').onsubmit = async (e) => {
+      e.preventDefault();
+      const body = { name: e.target.name.value, poorten: Number(e.target.poorten.value), ports: collect() };
+      try {
+        if (p) await api('PUT', `/api/patchpanels/${p.id}`, body);
+        else { const r = await api('POST', `/api/racks/${encodeURIComponent(rack)}/patchpanels`, body); await api('PUT', `/api/patchpanels/${r.id}`, body); }
+        closeModal(); openRacks();
+      } catch (err) { $('ppMsg').className = 'result err'; $('ppMsg').textContent = err.message; }
+    };
+  }
+
+  function addSwitchForm(rack) {
+    const sws = state.devices.filter((d) => d.type === 'switch' && d.rack !== rack).sort((a, b) => a.name.localeCompare(b.name));
+    openModal(`<h2>Switch toevoegen aan ${esc(rack)}</h2>
+      ${sws.length ? `<div class="list">${sws.map((d) => `<button class="row-btn" data-id="${d.id}">${stDot(d.status)} <b>${esc(d.name)}</b> <span class="muted small">${esc([d.ip, d.model, d.rack ? 'nu in ' + d.rack : 'niet in een rack'].filter(Boolean).join(' · '))}</span></button>`).join('')}</div>`
+        : '<p class="muted">Alle switches zitten al in dit rack.</p>'}`);
+    $('modalBody').querySelectorAll('[data-id]').forEach((b) => { b.onclick = async () => {
+      try { await api('PUT', `/api/racks/${encodeURIComponent(rack)}/switches/${b.dataset.id}`); state.devices = await api('GET', '/api/devices'); closeModal(); openRacks(); }
+      catch (e) { toast(e.message); }
+    }; });
+  }
+
+  async function rackAct(act, r, u) {
+    const enc = encodeURIComponent(r.rack);
+    try {
+      if (act === 'up' || act === 'down') {
+        const units = r.units.map((x) => ({ kind: x.kind, id: x.id }));
+        const i = r.units.indexOf(u), j = act === 'up' ? i - 1 : i + 1;
+        if (j < 0 || j >= units.length) return;
+        [units[i], units[j]] = [units[j], units[i]];
+        await api('PUT', `/api/racks/${enc}/order`, { units });
+      } else if (act === 'rm') {
+        if (u.kind === 'patch') { if (!confirm(`Patchpaneel "${u.name}" verwijderen?`)) return; await api('DELETE', `/api/patchpanels/${u.id}`); }
+        else await api('PUT', `/api/racks/${encodeURIComponent('Niet toegewezen')}/switches/${u.id}`);
+      } else if (act === 'edit') return patchForm(r.rack, u);
+      else if (act === 'move') return addSwitchForm(r.rack);
+      state.devices = await api('GET', '/api/devices');
+      openRacks();
+    } catch (e) { toast(e.message); }
+  }
+
   function drawRack(focusId) {
     const r = racksCache.find((x) => x.rack === rackShown);
-    const unitHtml = (u) => {
-      if (u.kind === 'patch') return `<div class="unit"><div class="unit-head"><span class="unit-kind">Patchpaneel</span><span class="nm">${esc(u.name)}</span>${u.label2Name ? `<span class="muted small">2e regel: ${esc(u.label2Name)}</span>` : ''}</div>${patchFront(u)}</div>`;
+    if (!r) return;
+    const adm = isAdmin();
+    const tools = (u, i) => adm ? `<span class="unit-tools">
+      ${r.unassigned ? '' : `<button class="ghost small" data-a="up" data-i="${i}" ${i === 0 ? 'disabled' : ''} title="Omhoog">↑</button><button class="ghost small" data-a="down" data-i="${i}" ${i === r.units.length - 1 ? 'disabled' : ''} title="Omlaag">↓</button>`}
+      ${u.kind === 'patch' ? `<button class="ghost small" data-a="edit" data-i="${i}">Bewerken</button>` : ''}
+      ${r.unassigned ? '' : `<button class="ghost small" data-a="rm" data-i="${i}" title="${u.kind === 'patch' ? 'Verwijderen' : 'Uit rack halen'}">✕</button>`}</span>` : '';
+    const unitHtml = (u, i) => {
+      if (u.kind === 'patch') return `<div class="unit"><div class="unit-head"><span class="unit-kind">Patchpaneel</span><span class="nm">${esc(u.name)}</span>${u.label2Name ? `<span class="muted small">2e regel: ${esc(u.label2Name)}</span>` : ''}<span style="margin-left:auto"></span>${tools(u, i)}</div>${patchFront(u)}</div>`;
       const s = r.switches.find((x) => x.id === u.id) || {};
       const sd = state.devices.find((x) => x.id === s.id) || s;
       const bps = state.traffic.devices?.[s.id]?.bps || 0;
       return `<div class="unit ${focusId === s.id ? 'focus' : ''}" data-sw="${s.id}"><div class="unit-head"><span class="unit-kind swk">Switch</span>${stDot(sd.status)}<span class="nm" data-sel="${s.id}">${esc(s.name)}</span>
-        <span class="muted small">${esc([s.model, s.ip].filter(Boolean).join(' · '))}</span>${bps ? `<span class="mbps" style="color:${rateColor(bps)};font-weight:700">${fmtRate(bps)}</span>` : ''}
-        <span style="margin-left:auto"></span>${s.serial ? `<button class="ghost small" data-live="${s.id}">Live poorten</button>` : ''}</div>${switchFront(sd)}</div>`;
+        <span class="muted small">${esc([s.extra?.excel_naam && s.extra.excel_naam !== s.name ? 'Excel: ' + s.extra.excel_naam : '', s.model, s.ip].filter(Boolean).join(' · '))}</span>${bps ? `<span class="mbps" style="color:${rateColor(bps)};font-weight:700">${fmtRate(bps)}</span>` : ''}
+        <span style="margin-left:auto"></span>${s.serial ? `<button class="ghost small" data-live="${s.id}">Live poorten</button>` : ''}${tools(u, i)}</div>${switchFront(sd)}</div>`;
     };
-    $('racksBody').innerHTML = `<section class="cabinet"><h3>${esc(r.rack)} <span class="count">${r.units.length} eenheden</span></h3>${r.units.map(unitHtml).join('')}</section>
-      <div class="legend-row"><span><i style="background:#e8f0fe"></i>AP</span><span><i style="background:#fdeee4"></i>Camera</span><span><i style="background:#efeafd"></i>Switch / uplink</span><span><i style="background:#fff"></i>Ander toestel</span><span><i style="background:#eef1f4;border-style:dashed"></i>Vrij</span><span><i style="background:#fff;box-shadow:inset 0 -3px 0 var(--ok)"></i>Link up (live)</span></div>`;
+    const m = r.meta || {};
+    $('racksBody').innerHTML = `
+      ${adm ? `<div class="rack-tools">${r.unassigned ? '<span class="muted">Switches die nog in geen rack zitten. Open een rack en kies "Switch toevoegen".</span>'
+        : `<button class="primary" id="rkSw">+ Switch</button><button class="ghost" id="rkPp">+ Patchpaneel</button><button class="ghost" id="rkEd">Rack bewerken</button><button class="ghost" id="rkDel">Rack verwijderen</button>`}</div>` : ''}
+      <section class="cabinet"><h3>${esc(r.rack)} <span class="count">${r.units.length} eenheden${m.room_code ? ' · lokaal ' + esc(m.room_code) : ''}${m.note ? ' · ' + esc(m.note) : ''}</span></h3>
+      ${r.units.map(unitHtml).join('') || '<p class="muted" style="padding:12px">Leeg rack. Voeg een switch of patchpaneel toe.</p>'}</section>
+      ${roleLegend()}`;
     bindCells($('racksBody'));
     $('racksBody').querySelectorAll('[data-sel]').forEach((p) => { p.onclick = () => { $('racks').classList.add('hidden'); select(Number(p.dataset.sel)); }; });
+    $('racksBody').querySelectorAll('[data-a]').forEach((b) => { b.onclick = () => rackAct(b.dataset.a, r, r.units[Number(b.dataset.i)]); });
+    if ($('rkSw')) {
+      $('rkSw').onclick = () => addSwitchForm(r.rack);
+      $('rkPp').onclick = () => patchForm(r.rack);
+      $('rkEd').onclick = () => rackForm(r);
+      $('rkDel').onclick = async () => {
+        if (!confirm(`Rack "${r.rack}" verwijderen? Switches gaan naar "Niet toegewezen", patchpanelen worden gewist.`)) return;
+        try { await api('DELETE', `/api/racks/${encodeURIComponent(r.rack)}`); rackShown = null; state.devices = await api('GET', '/api/devices'); openRacks(); } catch (e) { toast(e.message); }
+      };
+    }
     $('racksBody').querySelectorAll('[data-live]').forEach((b) => { b.onclick = async () => {
       b.textContent = 'Ophalen…';
       try {
         const id = Number(b.dataset.live);
         const live = await api('GET', `/api/devices/${id}/ports`);
         const sd = state.devices.find((x) => x.id === id);
+        sd.extra = { ...(sd.extra || {}), live_ports: live };
         const unit = $('racksBody').querySelector(`[data-sw="${id}"]`);
         unit.querySelector('.swp').outerHTML = switchFront(sd, live);
         bindCells(unit);

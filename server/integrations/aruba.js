@@ -158,6 +158,7 @@ async function syncNew(cfg) {
       db.prepare('UPDATE devices SET switch_name = ? WHERE switch_name = ?').run(name, d.name);
     }
   }
+  await refreshAllPorts(cfg);
   let nClients = 0;
   try {
     const cl = await allNewAny(cfg, 'clients');
@@ -201,9 +202,25 @@ def.sync = async (cfg) => {
     if (r.created) created++;
     setStatus(r.id, st(s.status), 'aruba', s.status, { uptime_s: s.uptime, poe_w: s.poe_consumption });
   }
+  await refreshAllPorts(cfg);
   const nClients = await classicClients(cfg);
   return `${aps.length} AP's, ${sws.length} switches en ${nClients} clients bijgewerkt, ${created} nieuw.`;
 };
+
+// Live poorten van alle switches bewaren (voor poortkleuren en verbindingslijnen)
+function storePorts(id, ports) {
+  const n = ports.map((p) => parseInt(String(p.port).split('/').pop(), 10)).filter((x) => Number.isFinite(x) && x <= 96);
+  db.prepare(`UPDATE devices SET extra = json_set(COALESCE(extra,'{}'), '$.live_ports', json(?), '$.live_at', ?, '$.poort_aantal', ?) WHERE id = ?`)
+    .run(JSON.stringify(ports), new Date().toISOString(), n.length ? Math.max(...n) : null, id);
+}
+async function refreshAllPorts(cfg) {
+  const sws = db.prepare(`SELECT id, serial, extra FROM devices WHERE type = 'switch' AND serial IS NOT NULL`).all();
+  for (const s of sws) {
+    const ex = s.extra ? JSON.parse(s.extra) : {};
+    try { storePorts(s.id, await def.switchPorts(cfg, s.serial, ex.switch_type, ex.site_id || ex.site)); } catch { /* volgende keer opnieuw */ }
+  }
+}
+def.storePorts = storePorts;
 
 // Poorten van één switch (op aanvraag vanuit het detailpaneel)
 def.switchPorts = async (cfg, serial, switchType, siteId) => {

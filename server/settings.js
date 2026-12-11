@@ -7,6 +7,7 @@ const SCHEMA = {
   status_interval_sec: { label: 'Bereikbaarheidscontrole elke (seconden, 0 = uit)', type: 'number', default: 120, min: 0, max: 3600 },
   login_max_attempts: { label: 'Max. mislukte aanmeldingen per 15 min', type: 'number', default: 8, min: 3, max: 50 },
   password_min_length: { label: 'Minimale wachtwoordlengte', type: 'number', default: 12, min: 8, max: 64 },
+  vlan_rollen: { label: 'VLAN-kleuren (bv. 10=ap, 20=camera, 30=gebouw, 1=uplink). Leeg = automatisch', type: 'text', default: '' },
   audit_retention_days: { label: 'Audit log bewaren (dagen)', type: 'number', default: 365, min: 30, max: 3650 },
 };
 

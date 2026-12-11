@@ -139,9 +139,7 @@ app.get('/api/devices/:id/ports', sec.requireUser, wrap(async (req, res) => {
   if (!cfg.enabled) return res.status(409).json({ error: 'Koppeling Aruba Central staat uit' });
   const ex = J(d.extra);
   const ports = await integrations.BY_ID.aruba.switchPorts(cfg, d.serial, ex.switch_type, ex.site_id || ex.site);
-  // aantal poorten onthouden voor het frontpaneel
-  const n = ports.map((p) => parseInt(String(p.port).split('/').pop(), 10)).filter((x) => Number.isFinite(x) && x <= 96);
-  if (n.length) db.prepare("UPDATE devices SET extra = json_set(COALESCE(extra,'{}'), '$.poort_aantal', ?) WHERE id = ?").run(Math.max(...n), d.id);
+  integrations.BY_ID.aruba.storePorts(d.id, ports);
   res.json(ports);
 }));
 
@@ -171,25 +169,8 @@ app.get('/api/firewall', sec.requireUser, (req, res) => {
 });
 
 // Racks: switches gegroepeerd per rack
-app.get('/api/racks', sec.requireUser, (req, res) => {
-  const sws = db.prepare(`SELECT * FROM devices WHERE type = 'switch' ORDER BY rack, name`).all().map(rowOut);
-  const attached = db.prepare(`SELECT id, name, type, switch_name, switch_port, status FROM devices WHERE switch_name IS NOT NULL`).all();
-  const racks = {};
-  for (const s of sws) {
-    const key = s.rack || 'Niet toegewezen';
-    (racks[key] ||= { switches: [], patch: [] }).switches.push({ ...s, toestellen: attached.filter((a) => a.switch_name === s.name) });
-  }
-  for (const p of db.prepare('SELECT * FROM patchpanels ORDER BY rack, sort').all()) {
-    const d = J(p.ports);
-    (racks[p.rack] ||= { switches: [], patch: [] }).patch.push({ id: p.id, name: p.name, sort: p.sort, label2Name: d.label2Name, ports: d.ports || [] });
-  }
-  // eenheden in de volgorde van de Excel (patchpanelen bovenaan, dan switches)
-  res.json(Object.entries(racks).map(([rack, r]) => ({
-    rack, switches: r.switches,
-    units: [...r.patch.map((p) => ({ kind: 'patch', sort: p.sort, ...p })), ...r.switches.map((s) => ({ kind: 'switch', sort: s.extra?.rack_volgorde ?? 9999, id: s.id }))]
-      .sort((a, b) => a.sort - b.sort),
-  })));
-});
+app.use('/api', require('./routes/racks'));
+app.get('/api/links', sec.requireUser, (req, res) => res.json({ links: require('./links').compute(), vlanRollen: settings.get('vlan_rollen') }));
 
 // ---------- instellingen (admin) ----------
 const admin = express.Router();
