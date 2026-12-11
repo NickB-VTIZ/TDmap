@@ -132,6 +132,14 @@ app.get('/api/devices/:id/snapshot', sec.requireUser, sec.requireCameras, wrap(a
   res.set('Content-Type', img.type).set('Cache-Control', 'no-store').send(img.buffer);
 }));
 
+// Livebeeld (MJPEG); enkel met camerarechten, gelogd
+app.get('/api/devices/:id/live', sec.requireUser, sec.requireCameras, wrap(async (req, res) => {
+  const d = db.prepare(`SELECT * FROM devices WHERE id = ? AND type = 'camera'`).get(Number(req.params.id));
+  if (!d) return res.status(404).json({ error: 'Camera niet gevonden' });
+  audit.log(req, 'camera_live', d.name);
+  await require('./camstream').serve(req, res, d, { fps: Math.min(10, Math.max(1, Number(req.query.fps) || 3)) });
+}));
+
 app.get('/api/devices/:id/ports', sec.requireUser, wrap(async (req, res) => {
   const d = db.prepare('SELECT * FROM devices WHERE id = ?').get(Number(req.params.id));
   if (!d || d.type !== 'switch' || !d.serial) return res.status(404).json({ error: 'Geen switch met serienummer (synchroniseer eerst Aruba Central)' });

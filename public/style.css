@@ -248,3 +248,11 @@ ul.links li:hover { background: #f3f6fa; }
 .cdetail h4 { margin: 8px 0 4px; font-size: 12px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); }
 .cdetail table.mini td { word-break: break-all; }
 tr.k-threat td, tr.k-malware td { color: #c62828; }
+
+/* livebeeld */
+.live { position: relative; background: #0f1720; border-radius: 10px; overflow: hidden; min-height: 180px; display: grid; place-items: center; margin-top: 8px; }
+.live img { width: 100%; display: block; }
+.live img:fullscreen { object-fit: contain; background: #000; }
+.livebadge { position: absolute; top: 8px; left: 8px; background: #e53935; color: #fff; font-size: 11px; font-weight: 700; padding: 2px 7px; border-radius: 4px; letter-spacing: .05em; }
+.liveinfo { position: absolute; color: #cfd8e3 !important; }
+#liveFull { position: absolute; top: 6px; right: 6px; background: rgba(255,255,255,.85); }

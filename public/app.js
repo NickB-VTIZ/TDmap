@@ -101,6 +101,26 @@
   });
   $('logoutBtn').onclick = async () => { await api('POST', '/api/logout'); location.reload(); };
 
+  function startLive(d) {
+    stopLive();
+    state.liveCam = d.id;
+    $('snapWrap').innerHTML = `<div class="live"><img id="liveImg" alt="Livebeeld van ${esc(d.name)}"><span class="livebadge">LIVE</span>
+      <div class="liveinfo muted small" id="liveInfo">Verbinden…</div><button class="ghost small" id="liveFull" title="Volledig scherm">⛶</button></div>
+      <p class="muted small">Livebeeld stopt vanzelf na 15 minuten of als je het paneel sluit. Elke opvraging wordt gelogd.</p>`;
+    $('aLive').textContent = 'Stop livebeeld';
+    const img = $('liveImg');
+    img.onload = () => { if ($('liveInfo')) $('liveInfo').textContent = ''; };
+    img.onerror = async () => {
+      if (state.liveCam !== d.id) return;
+      // foutmelding van de server ophalen
+      let msg = 'Geen livebeeld beschikbaar';
+      try { const r = await fetch(`/api/devices/${d.id}/live?probe=1`, { credentials: 'same-origin', signal: AbortSignal.timeout(4000) }); if (!r.ok) msg = (await r.json()).error || msg; } catch { /* stil */ }
+      stopLive(); $('snapWrap').innerHTML = `<p class="error small">${esc(msg)}</p>`; if ($('aLive')) $('aLive').textContent = 'Livebeeld';
+    };
+    img.src = `/api/devices/${d.id}/live?fps=4&t=${Date.now()}`;
+    $('liveFull').onclick = () => img.requestFullscreen?.();
+  }
+
   async function refreshDevices() {
     if (state.editing || document.hidden) return;
     try {
@@ -108,7 +128,7 @@
       await loadLinks();
       renderAll();
       const d = state.devices.find((x) => x.id === state.selected);
-      if (d && !$('detail').classList.contains('hidden') && !$('detailBody').querySelector('form')) showDevice(d, true);
+      if (d && !$('detail').classList.contains('hidden') && !$('detailBody').querySelector('form') && state.liveCam !== d.id) showDevice(d, true);
     } catch { /* stil */ }
   }
 
@@ -510,6 +530,7 @@
 
   // ---------- detailpaneel ----------
   function select(id) {
+    if (state.liveCam && state.liveCam !== id) stopLive();
     state.selected = id;
     const d = state.devices.find((x) => x.id === id);
     if (!d) return;
@@ -558,6 +579,7 @@
       ${d.notes ? `<div class="note">${esc(d.notes)}</div>` : ''}
       ${link}
       <div class="row">
+        ${d.type === 'camera' && state.me.can_view_cameras && (isSynoCam || d.ip) ? '<button class="primary" id="aLive">Livebeeld</button>' : ''}
         ${isSynoCam && state.me.can_view_cameras ? '<button class="ghost" id="aSnap">Snapshot</button>' : ''}
         ${d.type === 'switch' ? '<button class="ghost" id="aRack">In rack tonen</button>' : ''}
         ${d.type === 'switch' && d.serial ? '<button class="ghost" id="aPorts">Live poorten</button>' : ''}
@@ -571,6 +593,10 @@
     $('detail').classList.remove('hidden');
     $('detailBody').querySelectorAll('ul.links [data-dev]').forEach((c) => { c.onclick = () => select(Number(c.dataset.dev)); });
     if (d.type === 'ap') { if (keepClients) bindClients(d); else loadClients(d); }
+    if ($('aLive')) {
+      $('aLive').onclick = () => (state.liveCam === d.id ? stopLive() || ($('aLive').textContent = 'Livebeeld') : startLive(d));
+      if (!keepExtras) startLive(d);
+    }
     if ($('aSnap')) $('aSnap').onclick = async () => {
       $('snapWrap').innerHTML = '<p class="muted small">Beeld ophalen…</p>';
       try {
@@ -646,7 +672,8 @@
     renderAll();
   }
 
-  function closeDetail() { $('detail').classList.add('hidden'); $('detail').classList.remove('wide'); if (state.selected != null) { state.selected = null; renderAll(); } }
+  function stopLive() { const i = $('liveImg'); if (i) { i.removeAttribute('src'); i.remove(); } state.liveCam = null; }
+  function closeDetail() { stopLive(); $('detail').classList.add('hidden'); $('detail').classList.remove('wide'); if (state.selected != null) { state.selected = null; renderAll(); } }
   $('detailClose').onclick = closeDetail;
 
   // ---------- zoeken ----------

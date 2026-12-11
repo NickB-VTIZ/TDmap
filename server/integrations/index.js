@@ -3,7 +3,7 @@ const store = require('./store');
 const settings = require('../settings');
 const reachability = require('./reachability');
 
-const LIST = [require('./synology'), require('./aruba'), require('./barracuda'), require('./shelly'), require('./loxone'), require('./modbus'), require('./unifi')];
+const LIST = [require('./synology'), require('./aruba'), require('./barracuda'), require('./shelly'), require('./loxone'), require('./modbus'), require('./unifi'), require('./camdirect')];
 const BY_ID = Object.fromEntries(LIST.map((d) => [d.id, d]));
 
 const running = new Set();

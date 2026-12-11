@@ -82,4 +82,53 @@ def.snapshot = async (cfg, camId) => {
   } finally { await logout(cfg, s); }
 };
 
+// ---------- livebeeld ----------
+// Eén gedeelde sessie voor livebeeld (geen login per beeldje)
+let live = null; // { key, base, sid, t }
+async function liveSession(cfg, fresh = false) {
+  const key = `${cfg.url}|${cfg.username}`;
+  if (!fresh && live && live.key === key && Date.now() - live.t < 20 * 60e3) return live;
+  const s = await login(cfg);
+  live = { key, ...s, t: Date.now() };
+  return live;
+}
+
+async function snapOnce(cfg, camId, s) {
+  const res = await request(`${s.base}/webapi/entry.cgi?` + new URLSearchParams({ api: 'SYNO.SurveillanceStation.Camera', version: '9', method: 'GetSnapshot', id: String(camId), profileType: '1', _sid: s.sid }),
+    { verifyTls: cfg.verify_tls !== false, raw: true, timeout: 8000 });
+  const type = res.headers.get('content-type') || '';
+  if (!res.ok || !type.startsWith('image/')) { await res.arrayBuffer().catch(() => {}); return null; }
+  return Buffer.from(await res.arrayBuffer());
+}
+
+// Beeldje voor de MJPEG-lus (met automatisch opnieuw aanmelden)
+def.liveFrame = async (cfg, camId) => {
+  let s = await liveSession(cfg);
+  let buf = await snapOnce(cfg, camId, s);
+  if (!buf) { s = await liveSession(cfg, true); buf = await snapOnce(cfg, camId, s); }
+  if (!buf) throw new Error('Geen beeld van Surveillance Station');
+  return buf;
+};
+
+// Echte MJPEG-stroom van Surveillance Station, als de camera dat aanbiedt (anders null)
+def.liveStream = async (cfg, camId, signal) => {
+  const s = await liveSession(cfg);
+  let url = null;
+  try {
+    const r = await request(`${s.base}/webapi/entry.cgi`, { method: 'POST', verifyTls: cfg.verify_tls !== false, timeout: 8000,
+      form: { api: 'SYNO.SurveillanceStation.Camera', version: '9', method: 'GetLiveViewPath', idList: String(camId), _sid: s.sid } });
+    const p = r?.success && (r.data?.[0]?.mjpegHttpPath || r.data?.pathInfos?.[0]?.mjpegHttpPath);
+    if (p) { const u = new URL(p, s.base); const b = new URL(s.base); u.protocol = b.protocol; u.host = b.host; if (!u.searchParams.has('_sid')) u.searchParams.set('_sid', s.sid); url = u.toString(); }
+  } catch { /* oudere versie */ }
+  const tries = [url, `${s.base}/webapi/entry.cgi?` + new URLSearchParams({ api: 'SYNO.SurveillanceStation.Stream.VideoStreaming', version: '1', method: 'Stream', format: 'mjpeg', cameraId: String(camId), _sid: s.sid })].filter(Boolean);
+  for (const u of tries) {
+    try {
+      const res = await request(u, { verifyTls: cfg.verify_tls !== false, raw: true, timeout: 8000, signal });
+      if (res.ok && /multipart\/x-mixed-replace/i.test(res.headers.get('content-type') || '')) return res;
+      res.body?.cancel?.().catch?.(() => {});
+    } catch { /* volgende */ }
+  }
+  return null;
+};
+
 module.exports = def;

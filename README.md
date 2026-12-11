@@ -108,6 +108,17 @@ Klik een AP: de verbonden clients (Aruba en UniFi) met SSID, VLAN, signaal en hu
 
 Alles blijft in het geheugen (max. 30 min), niets wordt bewaard. Kijkers zien enkel het aantal clients. Elk opvragen van een client komt in het audit log.
 
+## Livebeeld van camera's
+
+Klik een camera: het livebeeld start meteen (enkel voor gebruikers met camerarechten; elke opvraging staat in het audit log).
+TDmap haalt het beeld op en geeft het door aan de browser. Logins van NAS of camera komen nooit in de browser.
+
+Volgorde van bronnen:
+1. **Surveillance Station**: de MJPEG-stroom als de camera die aanbiedt, anders snapshots in een lus (3–4 beelden per seconde).
+2. **Camera's rechtstreeks** (Instellingen › Koppelingen): rechtstreeks op het IP van de camera, met één gedeelde camera-login. Het pad hangt af van het merk (Axis, Hikvision, Dahua, Uniview, Vivotek, Mobotix, Hanwha) of van een eigen pad. Met *Rechtstreeks gebruiken vóór Surveillance Station* draai je de volgorde om.
+
+Per gebruiker maximaal 4 livebeelden tegelijk; elk livebeeld stopt na 15 minuten.
+
 ## Barracuda instellen
 
 Alles in de **boxconfiguratie van de firewall in de Control Center**, telkens afsluiten met *Send Changes* en *Activate*.
