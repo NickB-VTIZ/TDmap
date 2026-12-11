@@ -18,6 +18,7 @@ In `.env` staat enkel het **masterwachtwoord**. Al de rest (koppelingen, gebruik
 ```bash
 cp .env.example .env
 echo "MASTER_PASSWORD=$(openssl rand -base64 24)" > .env   # of zelf invullen, min. 16 tekens
+mkdir -p data && sudo chown 1000:1000 data                  # Synology maakt de map niet zelf aan; de app draait als gebruiker 1000
 docker compose up -d
 ```
 
