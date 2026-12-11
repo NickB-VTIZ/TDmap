@@ -139,6 +139,26 @@ function parseGebouwenbeheer(rows) {
 // ---------- switch-tabbladen (B012, F105, E001, Dblok, Ablok) ----------
 // Per switch 4 rijen: type (oneven poorten), locatie (oneven), type (even), locatie (even).
 // De rij erboven / eronder bevat de poortnummers.
+// Patchpanelen: rij "patchN" met labels per poort, eronder eventueel een tweede labelrij (bv. "Label op kabel")
+function parsePatchPanels(rows, sheetName) {
+  const panels = [];
+  for (let i = 0; i < rows.length; i++) {
+    const name = rows[i][0];
+    if (!name || !/^patch\s*\d*/i.test(name)) continue;
+    const r1 = rows[i] || [], r2 = rows[i + 1] || [];
+    const second = !r2[0] || /label/i.test(r2[0]);
+    const ports = [];
+    const n = Math.max(24, r1.length - 1);
+    for (let c = 1; c <= Math.min(n, 48); c++) {
+      const a = r1[c] ?? null, b = second ? (r2[c] ?? null) : null;
+      ports.push({ poort: c, label: a != null ? String(a) : null, label2: b != null ? String(b) : null });
+    }
+    while (ports.length > 24 && !ports[ports.length - 1].label && !ports[ports.length - 1].label2) ports.pop();
+    panels.push({ rack: sheetName, name: String(name).trim(), sort: i, ports, label2Name: second && r2[0] ? String(r2[0]) : null });
+  }
+  return panels;
+}
+
 function parseSwitchSheet(rows, sheetName) {
   const gebouw = (/^([A-G])/i.exec(sheetName) || [])[1]?.toUpperCase() || null;
   const out = [];
@@ -156,7 +176,7 @@ function parseSwitchSheet(rows, sheetName) {
       seenSwitch.add(name);
       sw = {
         source_key: `sw:${norm(name)}`, type: 'switch', name, merk: model ? model.split(' ')[0] : null, model,
-        ip, gebouw, locatie: `Rack ${sheetName}`, rack: sheetName, extra: { tabblad: sheetName, poorten: [] },
+        ip, gebouw, locatie: `Rack ${sheetName}`, rack: sheetName, extra: { tabblad: sheetName, rack_volgorde: i, poorten: [] },
       };
       out.push(sw);
     }
@@ -192,12 +212,14 @@ async function parseWorkbook(buffer) {
   const wb = new ExcelJS.Workbook();
   await wb.xlsx.load(buffer);
   const devices = [];
+  const patchpanels = [];
   for (const ws of wb.worksheets) {
     const rows = sheetRows(ws);
     if (/gebouwenbeheer/i.test(ws.name)) devices.push(...parseGebouwenbeheer(rows));
     else if (/camera/i.test(ws.name)) continue; // nog leeg; komt later uit Surveillance Station
-    else devices.push(...parseSwitchSheet(rows, ws.name));
+    else { devices.push(...parseSwitchSheet(rows, ws.name)); patchpanels.push(...parsePatchPanels(rows, ws.name)); }
   }
+  parseWorkbook.lastPatchpanels = patchpanels;
   // dubbele bronsleutels (zelfde switch in twee tabbladen) samenvoegen
   const map = new Map();
   for (const d of devices) if (!map.has(d.source_key)) map.set(d.source_key, d);
@@ -252,8 +274,15 @@ async function importWorkbook(buffer) {
       n++;
     }
   })();
+  // patchpanelen per rack vervangen door wat in de Excel staat
+  const pps = parseWorkbook.lastPatchpanels || [];
+  db.transaction(() => {
+    for (const rack of new Set(pps.map((p) => p.rack))) db.prepare('DELETE FROM patchpanels WHERE rack = ?').run(rack);
+    const ins2 = db.prepare('INSERT INTO patchpanels (rack, name, sort, ports) VALUES (?,?,?,?)');
+    for (const p of pps) ins2.run(p.rack, p.name, p.sort, JSON.stringify({ label2Name: p.label2Name, ports: p.ports }));
+  })();
   const placed = autoPlace();
-  return { imported: n, autoPlaced: placed };
+  return { imported: n, autoPlaced: placed, patchpanels: pps.length };
 }
 
 // AP-lijst (naam; locatie; serienummer; opmerking), bv. uit de papieren AP-lijst.

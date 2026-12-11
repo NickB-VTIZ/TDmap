@@ -75,11 +75,24 @@ function deviceForIp(ip) {
 
 function setError(msg) { state = { ...state, error: msg }; }
 
+// Aantal verbonden clients per toestel (AP of switch), uit de clientlijst van Aruba
+function clientCounts() {
+  const bySerial = new Map(db.prepare(`SELECT id, serial FROM devices WHERE serial IS NOT NULL`).all().map((d) => [String(d.serial).toLowerCase(), d.id]));
+  const out = {};
+  for (const c of clients.values()) {
+    const id = c.serial && bySerial.get(String(c.serial).toLowerCase());
+    if (id) out[id] = (out[id] || 0) + 1;
+  }
+  return { per_device: out, total: clients.size };
+}
+
 // Wat de browser krijgt: kijkers zien enkel totalen per toestel, beheerders ook de clients
 function view(isAdmin) {
-  if (isAdmin) return state;
+  const cc = clientCounts();
+  if (isAdmin) return { ...state, clients_per_device: cc.per_device, clients_total: cc.total };
   const devices = Object.fromEntries(Object.entries(state.devices).map(([id, d]) => [id, { bps: d.bps, clients: d.clients.length }]));
-  return { updated: state.updated, total_bps: state.total_bps, unmapped_bps: state.unmapped_bps, devices, error: state.error ? 'Koppeling met fout' : null };
+  return { updated: state.updated, total_bps: state.total_bps, unmapped_bps: state.unmapped_bps, devices, error: state.error ? 'Koppeling met fout' : null,
+    clients_per_device: cc.per_device, clients_total: cc.total };
 }
 
 module.exports = { setClients, ingest, ingestPerIp, view, setError, isPrivate, deviceForIp };

@@ -4,9 +4,11 @@ Eén kaart van VTI Zandhoven met alle camera's, netwerktoestellen en gebouwbehee
 met live status en koppelingen naar de systemen erachter.
 
 - **Grondplannen** gelijkvloers en eerste verdieping (uit AutoCAD-PDF), 185 lokalen herkend.
-- **Control room-interface**: donkere schermvullende kaart met zwevende panelen, live tellers (internetverkeer, online/offline), filters op type en status. Sneltoets `/` om te zoeken.
-- **Live internetverkeer** (Barracuda CloudGen) als gloeiende ring met Mb/s op elk AP en elke switch, plus een lijst van de grootste verbruikers.
-- **Racks**: switches per rack met alle poorten en wat erop hangt (uit Excel), live status van de toestellen en live poortstatus uit Aruba.
+- **Lichte interface**: schermvullende kaart met zwevende panelen, live tellers (internetverkeer, clients, WAN, online/offline), filters op type en status. Sneltoets `/` om te zoeken.
+- **Grootverbruikers op de kaart**: cirkels rond AP's/switches, grootte en kleur volgens internetverkeer, top 8 met rangnummer en Mb/s.
+- **Clients**: aantal verbonden clients als getal op elk AP (Aruba).
+- **Switches**: uitgebreid paneel met frontpaneel, poorttabel (Excel + gekoppelde toestellen + live status uit Aruba), uptime, PoE.
+- **Patchkasten**: per kast de patchpanelen en switches in de volgorde van de netwerk-Excel, met de labels per poort.
 - **Lagen** per type: camera's, AP's, switches, Shelly, Loxone, Modbus (Logo!, meters), SMA.
 - **Live status** op elk icoon (online / offline / waarschuwing / onbekend), automatisch ververst.
 - **Zoeken** op naam, IP, MAC, serienummer, lokaal of switch, over alle verdiepingen.

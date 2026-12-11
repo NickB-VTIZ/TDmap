@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex, nofollow">
-<meta name="color-scheme" content="dark">
+<meta name="color-scheme" content="light">
 <title>TDmap</title>
 <link rel="stylesheet" href="/vendor/leaflet/leaflet.css">
 <link rel="stylesheet" href="/style.css">
@@ -58,7 +58,7 @@
     <div class="kpis">
       <div class="kpi" title="Live verkeer naar internet (Barracuda)"><span class="k-label">Internet</span><span id="kpiNet" class="k-val">–</span></div>
       <button class="kpi kbtn hidden" id="kpiWanBox" title="WAN-bandbreedte (SNMP): download / upload"><span class="k-label">WAN ↓ / ↑</span><span id="kpiWan" class="k-val">–</span></button>
-      <button class="kpi kbtn hidden" id="kpiSecBox" title="Dreigingen en geblokkeerde verbindingen, laatste 15 minuten (syslog)"><span class="k-label">Dreigingen</span><span id="kpiSec" class="k-val">–</span></button>
+      <div class="kpi" title="Verbonden clients (Aruba)"><span class="k-label">Clients</span><span id="kpiClients" class="k-val acc">–</span></div>
       <div class="kpi" title="Online toestellen"><span class="k-label">Online</span><span id="kpiOn" class="k-val ok">–</span></div>
       <div class="kpi" title="Offline toestellen"><span class="k-label">Offline</span><span id="kpiOff" class="k-val bad">–</span></div>
     </div>
@@ -84,8 +84,10 @@
       <h2>Weergave</h2>
       <div class="chips">
         <button class="chip on" id="tTraffic" aria-pressed="true"><span class="sw traffic"></span>Verkeer</button>
+        <button class="chip on" id="tClients" aria-pressed="true"><span class="sw clients"></span>Clients</button>
         <button class="chip" id="tLabels" aria-pressed="false">Namen</button>
       </div>
+      <div class="heat-legend" id="heatLegend"><i></i><span>grootte en kleur = internetverkeer; getal = aantal clients</span></div>
     </section>
     <section id="unplacedSection">
       <h2>Nog te plaatsen <span id="unplacedCount" class="count"></span></h2>
@@ -94,10 +96,6 @@
     </section>
   </aside>
 
-  <aside id="topPanel" class="panel right-bottom glass">
-    <h2>Grootste verbruikers <span id="topUpdated" class="muted small"></span></h2>
-    <ol id="topList" class="toplist"></ol>
-  </aside>
 
   <aside id="detail" class="drawer glass hidden">
     <button class="close" id="detailClose" aria-label="Sluiten">×</button>
@@ -107,7 +105,8 @@
   <section id="racks" class="overlay hidden" aria-label="Racks">
     <div class="overlay-head">
       <h2>Racks</h2>
-      <p class="muted">Switches per rack met wat er op elke poort hangt. Het lampje toont de live status van het toestel; "Live poorten" haalt de poortstatus uit Aruba.</p>
+      <p class="muted">Patchpanelen en switches per kast, zoals in de netwerk-Excel. Klik op een poort met een toestel om het op de kaart te zien; "Live poorten" haalt de poortstatus uit Aruba.</p>
+      <div class="rack-tabs" id="rackTabs"></div>
       <button class="close" id="racksClose" aria-label="Sluiten">×</button>
     </div>
     <div id="racksBody" class="racks"></div>

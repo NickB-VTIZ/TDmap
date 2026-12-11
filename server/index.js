@@ -172,9 +172,18 @@ app.get('/api/racks', sec.requireUser, (req, res) => {
   const racks = {};
   for (const s of sws) {
     const key = s.rack || 'Niet toegewezen';
-    (racks[key] ||= []).push({ ...s, toestellen: attached.filter((a) => a.switch_name === s.name) });
+    (racks[key] ||= { switches: [], patch: [] }).switches.push({ ...s, toestellen: attached.filter((a) => a.switch_name === s.name) });
   }
-  res.json(Object.entries(racks).map(([rack, switches]) => ({ rack, switches })));
+  for (const p of db.prepare('SELECT * FROM patchpanels ORDER BY rack, sort').all()) {
+    const d = J(p.ports);
+    (racks[p.rack] ||= { switches: [], patch: [] }).patch.push({ id: p.id, name: p.name, sort: p.sort, label2Name: d.label2Name, ports: d.ports || [] });
+  }
+  // eenheden in de volgorde van de Excel (patchpanelen bovenaan, dan switches)
+  res.json(Object.entries(racks).map(([rack, r]) => ({
+    rack, switches: r.switches,
+    units: [...r.patch.map((p) => ({ kind: 'patch', sort: p.sort, ...p })), ...r.switches.map((s) => ({ kind: 'switch', sort: s.extra?.rack_volgorde ?? 9999, id: s.id }))]
+      .sort((a, b) => a.sort - b.sort),
+  })));
 });
 
 // ---------- instellingen (admin) ----------

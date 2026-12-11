@@ -36,7 +36,7 @@
   const state = {
     me: null, floors: [], floor: null, devices: [], markers: new Map(), layers: {},
     visible: new Set(Object.keys(TYPES)), statusFilter: new Set(Object.keys(STATUS)),
-    editing: false, selected: null, traffic: { devices: {}, top: [] }, fw: { devices: {} }, showTraffic: true, showLabels: false,
+    editing: false, selected: null, traffic: { devices: {}, top: [] }, fw: { devices: {} }, showTraffic: true, showClients: true, showLabels: false, rank: new Map(),
   };
   const $ = (id) => document.getElementById(id);
   const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -116,11 +116,13 @@
     const t = state.traffic;
     $('kpiNet').textContent = t.updated ? fmtRate(t.total_bps) : '–';
     $('kpiNet').style.color = t.updated ? rateColor(t.total_bps / 10) : '';
+    const totalClients = t.clients_total || state.devices.reduce((a, d) => a + (Number(d.metrics?.clients) || 0), 0);
+    $('kpiClients').textContent = totalClients || '–';
+    renderHeat();
     for (const [id, m] of state.markers) {
       const d = state.devices.find((x) => x.id === id);
       if (d && ['ap', 'switch'].includes(d.type)) m.setIcon(markerIcon(d));
     }
-    renderTop();
     const sel = state.devices.find((x) => x.id === state.selected);
     if (sel && ['ap', 'switch'].includes(sel.type) && $('liveWrap')) $('liveWrap').innerHTML = liveBlock(sel);
   }
@@ -131,24 +133,10 @@
     const f = state.fw;
     $('kpiWanBox').classList.toggle('hidden', !f.wan);
     if (f.wan) $('kpiWan').textContent = `${fmtRate(f.wan.in_bps)} / ${fmtRate(f.wan.out_bps)}`;
-    $('kpiSecBox').classList.toggle('hidden', !f.syslog);
-    $('kpiSec').textContent = f.threats;
-    $('kpiSec').style.color = f.threats ? 'var(--bad)' : 'var(--ok)';
-    $('kpiSecBox').title = `Laatste 15 min: ${f.threats} dreigingen, ${f.blocked} geblokkeerde verbindingen`;
-    for (const [id, m] of state.markers) { const d = state.devices.find((x) => x.id === id); if (d) m.setIcon(markerIcon(d)); }
-    const sel = state.devices.find((x) => x.id === state.selected);
-    if (sel && $('secWrap')) $('secWrap').innerHTML = secBlock(sel);
   }
   const KIND = { blocked: 'Geblokkeerd', threat: 'Dreiging', malware: 'Malware' };
   const evRow = (e) => `<div class="evt"><span class="k k-${esc(e.kind)}">${KIND[e.kind] || esc(e.kind)}</span><span>${esc(e.client)} → ${esc(e.remote || '')}${e.port ? ':' + esc(e.port) : ''}<span class="sub"> ${esc([e.service, e.rule, e.info].filter(Boolean).join(' · '))}</span></span><span class="sub">${new Date(e.t).toLocaleTimeString('nl-BE')}</span></div>`;
-  function secBlock(d) {
-    const s = state.fw.devices?.[d.id];
-    if (!state.fw.syslog) return '';
-    if (!s) return '<p class="muted small">Geen geblokkeerde verbindingen of dreigingen in de laatste 15 minuten.</p>';
-    const list = (state.fw.recent || []).filter((e) => e.device_id === d.id).slice(0, 8);
-    return `<h2 class="sub">Beveiliging, laatste 15 min</h2><div class="row"><span class="pill">${s.threat + s.malware} dreigingen</span><span class="pill">${s.blocked} geblokkeerd</span></div>${list.map(evRow).join('')}`;
-  }
-  $('kpiSecBox').onclick = $('kpiWanBox').onclick = () => {
+  $('kpiWanBox').onclick = () => {
     const f = state.fw;
     openModal(`<h2>Firewall</h2>
       ${f.wan ? `<div class="bigrate"><span class="v">${fmtRate(f.wan.in_bps)}</span><span class="muted">download, ${fmtRate(f.wan.out_bps)} upload via ${esc(f.wan.interfaces.join(', '))}</span></div>` : ''}
@@ -158,7 +146,7 @@
   };
 
   // ---------- kaart ----------
-  let map, overlay, roomLayer;
+  let map, overlay, roomLayer, heatLayer;
   let addMode = false;
   const toLL = (x, y) => L.latLng(-y, x);
   const fromLL = (ll) => ({ x: ll.lng, y: -ll.lat });
@@ -168,6 +156,7 @@
     L.control.zoom({ position: 'bottomright' }).addTo(map);
     for (const t of Object.keys(TYPES)) state.layers[t] = L.layerGroup().addTo(map);
     roomLayer = L.layerGroup().addTo(map);
+    heatLayer = L.layerGroup().addTo(map);
     map.on('click', (e) => { if (state.editing && addMode) return addAt(fromLL(e.latlng)); closeDetail(); });
     const el = map.getContainer();
     el.addEventListener('dragover', (e) => { if (state.editing) e.preventDefault(); });
@@ -203,25 +192,46 @@
     }
   }
 
+  // Grootverbruikers: cirkels op de kaart, grootte = aandeel in het verkeer van deze verdieping
+  function renderHeat() {
+    if (!heatLayer) return;
+    heatLayer.clearLayers();
+    state.rank = new Map();
+    const t = state.traffic.devices || {};
+    const here = state.devices.filter((d) => d.x != null && d.floor_id === state.floor?.id && t[d.id]?.bps > 0 && state.visible.has(d.type))
+      .map((d) => ({ d, bps: t[d.id].bps })).sort((a, b) => b.bps - a.bps);
+    here.slice(0, 8).forEach((r, i) => state.rank.set(r.d.id, i + 1));
+    $('heatLegend').classList.toggle('hidden', !state.traffic.updated);
+    if (!state.showTraffic || !here.length) return;
+    const max = here[0].bps;
+    for (const { d, bps } of here) {
+      const share = Math.sqrt(bps / max);
+      const col = getComputedStyle(document.documentElement).getPropertyValue(bps >= 50e6 ? '--bad' : bps >= 10e6 ? '--warn' : '--ok').trim();
+      L.circle(toLL(d.x, d.y), { radius: 70 + 380 * share, stroke: false, fillColor: col, fillOpacity: 0.10 + 0.14 * share, interactive: false }).addTo(heatLayer);
+      L.circle(toLL(d.x, d.y), { radius: 30 + 150 * share, stroke: false, fillColor: col, fillOpacity: 0.18 + 0.2 * share, interactive: false }).addTo(heatLayer);
+    }
+  }
+
   function markerIcon(d) {
     const tr = state.showTraffic ? state.traffic.devices?.[d.id] : null;
     const bps = tr?.bps || 0;
     const cls = ['dev', d.auto_placed ? 'auto' : '', state.selected === d.id ? 'sel' : '', d.status === 'offline' ? 'offline' : ''].join(' ');
-    let ring = '', rate = '';
-    if (bps > 50e3) {
-      const dia = Math.round(34 + Math.min(110, Math.log10(bps / 5e4) * 34));
-      ring = `<span class="ring" style="--d:${dia}px;--c:${rateColor(bps)}"></span>`;
-      if (bps >= 1e6) rate = `<span class="rate" style="--c:${rateColor(bps)}">${fmtRate(bps)}</span>`;
-    }
+    const rank = state.rank.get(d.id);
+    const rate = rank && bps >= 1e5 ? `<span class="rate" style="--c:${rateColor(bps)}"><b>#${rank}</b>${fmtRate(bps)}</span>` : '';
     const lbl = state.showLabels ? `<span class="lbl">${esc(d.name)}</span>` : '';
-    const s = state.fw.devices?.[d.id];
-    const threats = s ? s.threat + s.malware : 0;
-    const secBadge = threats ? `<span class="sec" title="${threats} dreigingen (15 min)">${threats > 99 ? '99+' : threats}</span>` : '';
+    const n = clientCount(d);
+    const cnt = state.showClients && n ? `<span class="cnt" title="${n} verbonden clients">${n > 999 ? '999+' : n}</span>` : '';
     return L.divIcon({ className: '', iconSize: [30, 30], iconAnchor: [15, 15],
-      html: `<div class="${cls}">${ring}<span class="core" style="background:${tColor(d.type)}">${svg(d.type)}</span><span class="st st-${esc(d.status || 'unknown')}"></span>${secBadge}${rate}${lbl}</div>` });
+      html: `<div class="${cls}"><span class="core" style="background:${tColor(d.type)}">${svg(d.type)}</span><span class="st st-${esc(d.status || 'unknown')}"></span>${cnt}${rate}${lbl}</div>` });
+  }
+
+  function clientCount(d) {
+    if (!['ap', 'switch'].includes(d.type)) return 0;
+    return Math.max(Number(d.metrics?.clients) || 0, state.traffic.clients_per_device?.[d.id] || 0);
   }
 
   function renderAll() {
+    renderHeat();
     for (const lg of Object.values(state.layers)) lg.clearLayers();
     state.markers.clear();
     for (const d of state.devices) {
@@ -237,7 +247,7 @@
     for (const t of Object.keys(TYPES)) {
       if (state.visible.has(t)) map.addLayer(state.layers[t]); else map.removeLayer(state.layers[t]);
     }
-    renderLayers(); renderStatus(); renderUnplaced(); renderTop();
+    renderLayers(); renderStatus(); renderUnplaced();
   }
 
   function renderLayers() {
@@ -277,24 +287,12 @@
     });
   }
 
-  function renderTop() {
-    const t = state.traffic;
-    const rows = Object.entries(t.devices || {}).map(([id, v]) => ({ d: state.devices.find((x) => x.id === Number(id)), bps: v.bps }))
-      .filter((r) => r.d).sort((a, b) => b.bps - a.bps).slice(0, 8);
-    $('topPanel').classList.toggle('hidden', !t.updated);
-    $('topUpdated').textContent = t.error ? '· fout' : '';
-    const max = rows[0]?.bps || 1;
-    $('topList').innerHTML = rows.length ? rows.map((r) => `<li data-id="${r.d.id}">${badge(r.d.type)}<span>${esc(r.d.name)}<span class="sub"> ${esc(r.d.room_code || '')}</span></span><span class="mbps" style="color:${rateColor(r.bps)}">${fmtRate(r.bps)}</span>
-      <span class="bar-bg"><span class="bar-fg" style="display:block;width:${Math.max(3, (r.bps / max) * 100)}%"></span></span></li>`).join('')
-      : `<li class="muted small" style="cursor:default">${t.error ? esc(t.error) : 'Nog geen verkeer gekoppeld aan toestellen.'}</li>`;
-    $('topList').querySelectorAll('li[data-id]').forEach((li) => { li.onclick = () => select(Number(li.dataset.id)); });
-  }
-
   function toggleBtn(id, key) {
     $(id).onclick = () => { state[key] = !state[key]; $(id).classList.toggle('on', state[key]); $(id).setAttribute('aria-pressed', state[key]); renderAll(); };
   }
   toggleBtn('tTraffic', 'showTraffic');
   toggleBtn('tLabels', 'showLabels');
+  toggleBtn('tClients', 'showClients');
 
   async function moveDevice(id, p) {
     try {
@@ -376,6 +374,8 @@
   }
 
   function showDevice(d, keepExtras = false) {
+    if (d.type === 'switch') return showSwitch(d, keepExtras);
+    $('detail').classList.remove('wide');
     const rows = FIELDS.filter(([k]) => d[k]).map(([k, l]) => `<dt>${l}</dt><dd>${esc(d[k])}</dd>`).join('');
     const extra = Object.entries(d.extra || {}).filter(([k, v]) => v != null && v !== '' && typeof v !== 'object' && !['syno_id', 'tabblad'].includes(k))
       .map(([k, v]) => `<dt>${esc(k.replace(/_/g, ' '))}</dt><dd>${esc(v)}</dd>`).join('');
@@ -390,7 +390,6 @@
       <div class="row"><span class="pill">${stDot(d.status)}${esc(STATUS[d.status] || 'Onbekend')}${d.status_detail ? ' · ' + esc(d.status_detail) : ''}</span>
         ${d.status_source ? `<span class="muted small">via ${esc(d.status_source)}${d.last_seen ? ', gezien ' + esc(fmtTime(d.last_seen)) : ''}</span>` : ''}</div>
       ${['ap', 'switch'].includes(d.type) ? `<div id="liveWrap">${liveBlock(d)}</div>` : ''}
-      <div id="secWrap">${secBlock(d)}</div>
       ${d.auto_placed ? `<div class="note">Automatisch geplaatst op basis van de locatie in Excel. Klopt de plek?${isAdmin() ? ' Bevestig of versleep in Bewerken.' : ''}</div>` : ''}
       <dl>${rows}${extra}</dl>
       ${metrics ? `<h2 class="sub">Live waarden</h2><dl>${metrics}</dl>` : ''}
@@ -483,7 +482,7 @@
     renderAll();
   }
 
-  function closeDetail() { $('detail').classList.add('hidden'); if (state.selected != null) { state.selected = null; renderAll(); } }
+  function closeDetail() { $('detail').classList.add('hidden'); $('detail').classList.remove('wide'); if (state.selected != null) { state.selected = null; renderAll(); } }
   $('detailClose').onclick = closeDetail;
 
   // ---------- zoeken ----------
@@ -492,7 +491,8 @@
     const box = $('searchResults');
     if (!q) { box.classList.add('hidden'); box.innerHTML = ''; return; }
     const hay = (d) => [d.name, d.ip, d.mac, d.serial, d.locatie, d.room_code, d.switch_name, d.rack, d.merk, d.model, d.functie].join(' ').toLowerCase();
-    const devs = state.devices.filter((d) => hay(d).includes(q)).slice(0, 25);
+    const score = (d) => (d.name.toLowerCase() === q ? 0 : d.name.toLowerCase().includes(q) ? 1 : 2);
+    const devs = state.devices.filter((d) => hay(d).includes(q)).sort((x, y) => score(x) - score(y)).slice(0, 25);
     const rooms = state.floors.flatMap((f) => f.rooms.map((r) => ({ ...r, floor: f.id }))).filter((r) => `${r.code} ${r.naam}`.toLowerCase().includes(q)).slice(0, 8);
     box.innerHTML = devs.map((d) => `<li data-id="${d.id}">${stDot(d.status)}${badge(d.type)}<div><div>${esc(d.name)}</div><div class="sub">${esc([d.ip, d.room_code || (d.x != null ? floorName(d.floor_id) : 'niet geplaatst')].filter(Boolean).join(' · '))}</div></div></li>`).join('')
       + rooms.map((r) => `<li data-room="${esc(r.code)}" data-floor="${esc(r.floor)}"><span class="tbadge" style="background:#8b98a9">⌂</span><div><div>${esc(r.code)}</div><div class="sub">${esc([r.naam, floorName(r.floor)].filter(Boolean).join(' · '))}</div></div></li>`).join('')
@@ -517,10 +517,8 @@
     }
   });
 
-  // ---------- racks ----------
-  $('racksBtn').onclick = () => openRacks();
-  $('racksClose').onclick = () => $('racks').classList.add('hidden');
-  const portKind = (label) => (/^ap/i.test(label || '') ? 't-ap' : /^cam/i.test(label || '') ? 't-camera' : /^(sw|blok|switch)/i.test(label || '') ? 't-switch' : 't-other');
+  // ---------- switches en patchkasten ----------
+  const portKind = (label) => (/^ap/i.test(label || '') ? 't-ap' : /^cam/i.test(label || '') ? 't-camera' : /^(sw|blok|switch|uplink)/i.test(label || '') ? 't-switch' : '');
   const portCount = (s) => {
     const m = /\b(8|12|16|24|48)\s*(?:p|g|port)/i.exec(`${s.model || ''}`);
     const fromModel = m ? Number(m[1]) : 0;
@@ -528,43 +526,141 @@
     const n = Math.max(fromModel, maxLabel, 12);
     return n <= 12 ? 12 : n <= 24 ? 24 : 48;
   };
+  const portNr = (p) => String(parseInt(String(p).split('/').pop(), 10));
+
+  // Alle poorten van een switch samen: label en locatie uit Excel, gekoppeld toestel, live status uit Aruba
+  function switchPorts(s, live) {
+    const n = portCount(s);
+    const labels = new Map((s.extra?.poorten || []).map((p) => [portNr(p.poort), p]));
+    const devs = new Map(state.devices.filter((d) => d.switch_name === s.name && d.switch_port).map((d) => [portNr(d.switch_port), d]));
+    const liveMap = new Map((live || []).map((p) => [portNr(p.port), p]));
+    return Array.from({ length: n }, (_, i) => {
+      const nr = String(i + 1);
+      return { nr, lab: labels.get(nr), dev: devs.get(nr), live: liveMap.get(nr) };
+    });
+  }
+
+  function cellHtml({ nr, lab, dev, live }) {
+    const kind = portKind(lab?.label || dev?.type);
+    const cls = ['cell', !lab && !dev ? 'empty' : '', kind, dev ? 'has-dev' : '', live ? (/up/i.test(live.status) ? 'up' : 'down') : ''].join(' ');
+    const tip = [`Poort ${nr}`, lab && `${lab.label}${lab.locatie ? ' · ' + lab.locatie : ''}`, dev && `${dev.name} (${STATUS[dev.status] || 'onbekend'})`,
+      live && `Live: ${live.status}${live.vlan ? ' · VLAN ' + live.vlan : ''}${live.poe ? ' · PoE ' + live.poe : ''}${live.buur ? ' · ' + live.buur : ''}`].filter(Boolean).join('\n');
+    return `<div class="${cls}" ${dev ? `data-dev="${dev.id}"` : ''} title="${esc(tip)}"><span class="nr">${nr}${dev ? stDot(dev.status) : ''}</span>
+      <span class="l1">${esc(lab?.label || (dev ? dev.name : ''))}</span><span class="l2">${esc(lab?.locatie || dev?.room_code || '')}</span></div>`;
+  }
+
+  // Frontpaneel zoals in de Excel: oneven poorten boven, even poorten onder
+  function switchFront(s, live) {
+    const ports = switchPorts(s, live);
+    return `<div class="swp" style="--cols:${Math.ceil(ports.length / 2)}">${ports.map(cellHtml).join('')}</div>`;
+  }
+
+  function patchFront(p) {
+    const ports = p.ports || [];
+    return `<div class="pp" style="--cols:${Math.max(12, ports.length)}">${ports.map((x) => `<div class="cell ${!x.label && !x.label2 ? 'empty' : ''} ${portKind(x.label)}" title="${esc(`Poort ${x.poort}${x.label ? ' · ' + x.label : ''}${x.label2 ? ' · ' + x.label2 : ''}`)}">
+      <span class="nr">${x.poort}</span><span class="l1">${esc(x.label || '')}</span><span class="l2">${esc(x.label2 || '')}</span></div>`).join('')}</div>`;
+  }
+
+  function bindCells(root) {
+    root.querySelectorAll('[data-dev]').forEach((c) => { c.onclick = () => { $('racks').classList.add('hidden'); select(Number(c.dataset.dev)); }; });
+  }
+
+  // Uitgebreid detailpaneel voor een switch
+  async function showSwitch(d, keep) {
+    $('detail').classList.add('wide');
+    const ports = switchPorts(d);
+    const used = ports.filter((p) => p.lab || p.dev).length;
+    const aps = ports.filter((p) => portKind(p.lab?.label) === 't-ap' || p.dev?.type === 'ap').length;
+    const cams = ports.filter((p) => portKind(p.lab?.label) === 't-camera' || p.dev?.type === 'camera').length;
+    const tr = state.traffic.devices?.[d.id];
+    const m = d.metrics || {};
+    const fields = [['IP-adres', d.ip], ['Model', d.model], ['Serienummer', d.serial], ['MAC', d.mac], ['Firmware', d.extra?.firmware], ['Rack', d.rack],
+      ['Lokaal', d.room_code], ['Uptime', m.uptime_s ? `${Math.floor(m.uptime_s / 86400)} d ${Math.floor((m.uptime_s % 86400) / 3600)} u` : null], ['PoE-verbruik', m.poe_w != null ? `${m.poe_w} W` : null],
+      ['Site', d.extra?.site], ['Groep', d.extra?.groep]].filter(([, v]) => v);
+    $('detailBody').innerHTML = `
+      <h3>${badge('switch')}${esc(d.name)}</h3>
+      <div class="row" style="margin-top:4px"><span class="pill">${stDot(d.status)}${esc(STATUS[d.status] || 'Onbekend')}${d.status_detail ? ' · ' + esc(d.status_detail) : ''}</span>
+        ${d.status_source ? `<span class="muted small">via ${esc(d.status_source)}${d.last_seen ? ', gezien ' + esc(fmtTime(d.last_seen)) : ''}</span>` : ''}</div>
+      <div class="stats">
+        <div class="stat"><b>${used}/${ports.length}</b><span>poorten in gebruik</span></div>
+        <div class="stat"><b>${aps}</b><span>access points</span></div>
+        <div class="stat"><b>${clientCount(d) || '–'}</b><span>clients</span></div>
+        <div class="stat"><b style="color:${tr ? rateColor(tr.bps) : 'inherit'}">${tr ? fmtRate(tr.bps) : '–'}</b><span>internetverkeer${cams ? ` · ${cams} camera's` : ''}</span></div>
+      </div>
+      <h2 class="sub">Frontpaneel ${d.serial ? '<span id="liveState" class="muted small">live status ophalen…</span>' : '<span class="muted small">(live status na synchronisatie met Aruba)</span>'}</h2>
+      <div id="swFront">${switchFront(d)}</div>
+      <dl>${fields.map(([k, v]) => `<dt>${k}</dt><dd>${esc(v)}</dd>`).join('')}</dl>
+      <h2 class="sub">Poorten</h2>
+      <div style="max-height:300px;overflow:auto"><table class="mini" id="swTable"></table></div>
+      <div class="row"><button class="ghost" id="aRack">In patchkast tonen</button>
+        ${d.ip ? `<a href="http://${esc(d.ip)}" target="_blank" rel="noopener noreferrer" style="color:var(--accent)">Webinterface openen</a>` : ''}</div>
+      ${isAdmin() ? `<div class="row">${d.auto_placed ? '<button class="primary" id="aConfirm">Plaats bevestigen</button>' : ''}<button class="ghost" id="aEdit">Bewerken</button>
+        ${d.x != null ? '<button class="ghost" id="aUnplace">Van kaart halen</button>' : ''}</div>` : ''}`;
+    const table = (live) => {
+      const rows = switchPorts(d, live).filter((p) => p.lab || p.dev || p.live);
+      $('swTable').innerHTML = `<tr><th>Poort</th><th>Label (Excel)</th><th>Locatie</th><th>Toestel</th><th>Live</th></tr>${rows.map((p) =>
+        `<tr class="${p.dev ? 'click' : ''}" ${p.dev ? `data-dev="${p.dev.id}"` : ''}><td>${p.nr}</td><td>${esc(p.lab?.label || '')}</td><td>${esc(p.lab?.locatie || p.dev?.room_code || '')}</td>
+        <td>${p.dev ? `${stDot(p.dev.status)} ${esc(p.dev.name)}` : ''}</td><td class="small">${p.live ? esc([p.live.status, p.live.vlan && 'VLAN ' + p.live.vlan, p.live.poe && p.live.poe + ' W', p.live.buur].filter(Boolean).join(' · ')) : ''}</td></tr>`).join('')}`;
+      bindCells($('swTable')); bindCells($('swFront'));
+    };
+    table();
+    $('detail').classList.remove('hidden');
+    $('aRack').onclick = () => openRacks(d.id);
+    if (isAdmin()) {
+      if ($('aConfirm')) $('aConfirm').onclick = async () => replaceDevice(await api('PATCH', `/api/devices/${d.id}`, { confirm: true }));
+      if ($('aUnplace')) $('aUnplace').onclick = async () => replaceDevice(await api('PATCH', `/api/devices/${d.id}`, { x: null }));
+      $('aEdit').onclick = () => { $('detail').classList.remove('wide'); editDevice(d); };
+    }
+    if (d.serial) {
+      try {
+        const live = keep && state.livePorts?.id === d.id ? state.livePorts.ports : await api('GET', `/api/devices/${d.id}/ports`);
+        state.livePorts = { id: d.id, ports: live };
+        if (state.selected !== d.id) return;
+        $('swFront').innerHTML = switchFront(d, live); table(live);
+        $('liveState').textContent = `live status van ${new Date().toLocaleTimeString('nl-BE')}`;
+      } catch (e) { if ($('liveState')) $('liveState').textContent = `live status niet beschikbaar: ${e.message}`; }
+    }
+  }
+
+  // ---------- patchkasten ----------
+  $('racksBtn').onclick = () => openRacks();
+  $('racksClose').onclick = () => $('racks').classList.add('hidden');
+  let racksCache = null, rackShown = null;
   async function openRacks(focusId) {
     $('racks').classList.remove('hidden');
     $('racksBody').innerHTML = '<p class="muted">Laden…</p>';
-    let racks;
-    try { racks = await api('GET', '/api/racks'); } catch (e) { $('racksBody').innerHTML = `<p class="error">${esc(e.message)}</p>`; return; }
-    $('racksBody').innerHTML = (racks.map((r) => `<article class="rack"><h3>${esc(r.rack)} <span class="count">${r.switches.length} switch${r.switches.length === 1 ? '' : 'es'}</span></h3>
-      ${r.switches.map((s) => {
-        const n = portCount(s);
-        const labels = new Map((s.extra?.poorten || []).map((p) => [String(parseInt(p.poort, 10)), p]));
-        const devs = new Map(s.toestellen.map((t) => [String(parseInt(t.switch_port, 10)), t]));
-        const bps = state.traffic.devices?.[s.id]?.bps || 0;
-        const cells = Array.from({ length: n }, (_, i) => {
-          const nr = String(i + 1), lab = labels.get(nr), dev = devs.get(nr);
-          const tip = [`Poort ${nr}`, lab && `${lab.label}${lab.locatie ? ' · ' + lab.locatie : ''}`, dev && `${dev.name} (${STATUS[dev.status] || 'onbekend'})`].filter(Boolean).join('\n');
-          return `<div class="port ${lab ? 'used ' + portKind(lab.label) : ''} ${dev ? 'has-dev' : ''}" data-port="${nr}" ${dev ? `data-dev="${dev.id}"` : ''} title="${esc(tip)}">${nr}${dev ? `<span class="pst st-${esc(dev.status || 'unknown')}"></span>` : ''}</div>`;
-        }).join('');
-        return `<div class="unit" data-sw="${s.id}" ${focusId === s.id ? 'style="border-color:var(--accent)"' : ''}>
-          <div class="unit-head">${stDot(s.status)}<span class="nm" data-sel="${s.id}">${esc(s.name)}</span><span class="muted small">${esc([s.model, s.ip].filter(Boolean).join(' · '))}</span>
-            ${bps ? `<span class="mbps" style="color:${rateColor(bps)}">${fmtRate(bps)}</span>` : ''}
-            <span style="margin-left:auto"></span>${s.serial ? `<button class="ghost small" data-live="${s.id}">Live poorten</button>` : ''}</div>
-          <div class="ports" style="--cols:${Math.ceil(n / 2)}">${cells}</div></div>`;
-      }).join('')}</article>`).join('') || '<p class="muted">Nog geen switches. Importeer de Excel of synchroniseer Aruba Central.</p>')
-      + '<div class="legend-row" style="grid-column:1/-1"><span><i style="background:color-mix(in srgb,var(--t-ap) 30%,#18222e)"></i>AP</span><span><i style="background:color-mix(in srgb,var(--t-camera) 30%,#18222e)"></i>Camera</span><span><i style="background:color-mix(in srgb,var(--t-switch) 30%,#18222e)"></i>Switch/blok</span><span><i style="background:#233041"></i>Ander toestel</span><span><i style="background:#18222e;border:1px solid #263345"></i>Vrij/onbekend</span><span><i style="box-shadow:inset 0 -2px 0 var(--ok);background:#18222e"></i>Link up (live)</span></div>';
-    $('racksBody').querySelectorAll('[data-dev]').forEach((p) => { p.onclick = () => { $('racks').classList.add('hidden'); select(Number(p.dataset.dev)); }; });
+    try { racksCache = await api('GET', '/api/racks'); } catch (e) { $('racksBody').innerHTML = `<p class="error">${esc(e.message)}</p>`; return; }
+    if (!racksCache.length) { $('racksBody').innerHTML = '<p class="muted">Nog geen racks. Importeer de netwerk-Excel of synchroniseer Aruba Central.</p>'; $('rackTabs').innerHTML = ''; return; }
+    const focusRack = focusId && racksCache.find((r) => r.switches.some((s) => s.id === focusId));
+    rackShown = focusRack?.rack || (racksCache.some((r) => r.rack === rackShown) ? rackShown : racksCache[0].rack);
+    $('rackTabs').innerHTML = racksCache.map((r) => `<button class="chip ${r.rack === rackShown ? 'on' : ''}" data-r="${esc(r.rack)}">${esc(r.rack)} <span class="n">${r.switches.length} sw · ${r.units.filter((u) => u.kind === 'patch').length} patch</span></button>`).join('');
+    $('rackTabs').querySelectorAll('[data-r]').forEach((b) => { b.onclick = () => { rackShown = b.dataset.r; drawRack(); $('rackTabs').querySelectorAll('[data-r]').forEach((x) => x.classList.toggle('on', x.dataset.r === rackShown)); }; });
+    drawRack(focusId);
+  }
+  function drawRack(focusId) {
+    const r = racksCache.find((x) => x.rack === rackShown);
+    const unitHtml = (u) => {
+      if (u.kind === 'patch') return `<div class="unit"><div class="unit-head"><span class="unit-kind">Patchpaneel</span><span class="nm">${esc(u.name)}</span>${u.label2Name ? `<span class="muted small">2e regel: ${esc(u.label2Name)}</span>` : ''}</div>${patchFront(u)}</div>`;
+      const s = r.switches.find((x) => x.id === u.id) || {};
+      const sd = state.devices.find((x) => x.id === s.id) || s;
+      const bps = state.traffic.devices?.[s.id]?.bps || 0;
+      return `<div class="unit ${focusId === s.id ? 'focus' : ''}" data-sw="${s.id}"><div class="unit-head"><span class="unit-kind swk">Switch</span>${stDot(sd.status)}<span class="nm" data-sel="${s.id}">${esc(s.name)}</span>
+        <span class="muted small">${esc([s.model, s.ip].filter(Boolean).join(' · '))}</span>${bps ? `<span class="mbps" style="color:${rateColor(bps)};font-weight:700">${fmtRate(bps)}</span>` : ''}
+        <span style="margin-left:auto"></span>${s.serial ? `<button class="ghost small" data-live="${s.id}">Live poorten</button>` : ''}</div>${switchFront(sd)}</div>`;
+    };
+    $('racksBody').innerHTML = `<section class="cabinet"><h3>${esc(r.rack)} <span class="count">${r.units.length} eenheden</span></h3>${r.units.map(unitHtml).join('')}</section>
+      <div class="legend-row"><span><i style="background:#e8f0fe"></i>AP</span><span><i style="background:#fdeee4"></i>Camera</span><span><i style="background:#efeafd"></i>Switch / uplink</span><span><i style="background:#fff"></i>Ander toestel</span><span><i style="background:#eef1f4;border-style:dashed"></i>Vrij</span><span><i style="background:#fff;box-shadow:inset 0 -3px 0 var(--ok)"></i>Link up (live)</span></div>`;
+    bindCells($('racksBody'));
     $('racksBody').querySelectorAll('[data-sel]').forEach((p) => { p.onclick = () => { $('racks').classList.add('hidden'); select(Number(p.dataset.sel)); }; });
     $('racksBody').querySelectorAll('[data-live]').forEach((b) => { b.onclick = async () => {
       b.textContent = 'Ophalen…';
       try {
-        const ports = await api('GET', `/api/devices/${b.dataset.live}/ports`);
-        const unit = $('racksBody').querySelector(`[data-sw="${b.dataset.live}"]`);
-        for (const p of ports) {
-          const nr = String(parseInt(String(p.port).split('/').pop(), 10));
-          const el = unit.querySelector(`[data-port="${nr}"]`);
-          if (!el) continue;
-          el.classList.add(/up/i.test(p.status) ? 'up' : 'down');
-          el.title += `\nLive: ${p.status}${p.vlan ? ' · VLAN ' + p.vlan : ''}${p.poe ? ' · PoE ' + p.poe : ''}${p.buur ? ' · ' + p.buur : ''}`;
-        }
+        const id = Number(b.dataset.live);
+        const live = await api('GET', `/api/devices/${id}/ports`);
+        const sd = state.devices.find((x) => x.id === id);
+        const unit = $('racksBody').querySelector(`[data-sw="${id}"]`);
+        unit.querySelector('.swp').outerHTML = switchFront(sd, live);
+        bindCells(unit);
         b.textContent = 'Bijgewerkt';
       } catch (e) { b.textContent = 'Fout'; toast(e.message); }
     }; });

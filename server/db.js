@@ -126,6 +126,9 @@ seedFloors();
 const cols = (t) => db.prepare(`PRAGMA table_info(${t})`).all().map((c) => c.name);
 if (!cols('users').includes('is_system')) db.exec('ALTER TABLE users ADD COLUMN is_system INTEGER DEFAULT 0');
 if (!cols('devices').includes('rack')) db.exec('ALTER TABLE devices ADD COLUMN rack TEXT');
+db.exec(`CREATE TABLE IF NOT EXISTS patchpanels (
+  id INTEGER PRIMARY KEY, rack TEXT NOT NULL, name TEXT NOT NULL, sort INTEGER DEFAULT 0, ports TEXT NOT NULL
+)`);
 
 // Geheimen van koppelingen uit versie 0.2.0 omzetten naar de sleutel uit het masterwachtwoord
 {
