@@ -5,20 +5,46 @@ const { request, baseUrl } = require('./http');
 const { upsert, setStatus } = require('./devices');
 const store = require('./store');
 
+// Twee varianten:
+//  - "new":     New Central op HPE GreenLake. Personal API client (Client ID + secret) uit GreenLake >
+//               Manage Workspace > Personal API clients. TDmap haalt zelf een token (client credentials, ~2 u geldig).
+//  - "classic": klassieke Central API Gateway met access/refresh token.
+const TOKEN_URL = 'https://sso.common.cloud.hpe.com/as/token.oauth2';
+let newToken = { value: null, exp: 0, key: '' };
+
 const def = {
   id: 'aruba',
   name: 'HPE Aruba Central',
   description: 'Access points en switches: status, IP, clients, poorten.',
-  help: 'API Gateway-URL staat in Central onder REST API (bv. https://apigw-eucentral3.central.arubanetworks.com). Client ID/secret en de tokens komen uit dezelfde pagina.',
+  help: 'New Central: maak in GreenLake een Personal API client en vul Client ID en secret in; tokens haalt TDmap zelf. Basis-URL per cluster: EU-1 de1, EU-Central2 de2, EU-Central3 de3 (https://deX.api.central.arubanetworks.com). Classic Central: API Gateway-URL plus access- en refresh token.',
   fields: [
-    { key: 'url', label: 'API Gateway-URL', type: 'url', placeholder: 'https://apigw-eucentral3.central.arubanetworks.com' },
+    { key: 'mode', label: 'Variant', type: 'select', default: 'new', options: [['new', 'New Central (GreenLake)'], ['classic', 'Classic Central']] },
+    { key: 'url', label: 'Basis-URL API', type: 'url', placeholder: 'https://de3.api.central.arubanetworks.com' },
     { key: 'client_id', label: 'Client ID', type: 'text' },
     { key: 'client_secret', label: 'Client secret', type: 'secret' },
-    { key: 'access_token', label: 'Access token', type: 'secret' },
-    { key: 'refresh_token', label: 'Refresh token', type: 'secret' },
+    { key: 'access_token', label: 'Access token (enkel Classic)', type: 'secret' },
+    { key: 'refresh_token', label: 'Refresh token (enkel Classic)', type: 'secret' },
     { key: 'interval_min', label: 'Synchroniseren elke (min.)', type: 'number', default: 5 },
   ],
 };
+
+const isNew = (cfg) => (cfg.mode || 'new') === 'new';
+
+async function greenlakeToken(cfg) {
+  const key = `${cfg.client_id}`;
+  if (newToken.value && newToken.key === key && Date.now() < newToken.exp - 60e3) return newToken.value;
+  if (!cfg.client_id || !cfg.client_secret) throw new Error('Client ID en secret zijn verplicht');
+  let r;
+  try {
+    r = await request(TOKEN_URL, { method: 'POST', form: { grant_type: 'client_credentials', client_id: cfg.client_id, client_secret: cfg.client_secret } });
+  } catch (e) {
+    if (e.status === 400 || e.status === 401) throw new Error('GreenLake weigert de client ID/secret (controleer of de API client nog bestaat)');
+    throw e;
+  }
+  if (!r?.access_token) throw new Error('Geen token ontvangen van GreenLake');
+  newToken = { value: r.access_token, exp: Date.now() + (Number(r.expires_in) || 7200) * 1000, key };
+  return newToken.value;
+}
 
 async function refresh(cfg) {
   if (!cfg.refresh_token || !cfg.client_id || !cfg.client_secret) throw new Error('Token verlopen en geen refresh token / client gegevens ingesteld');
@@ -32,6 +58,16 @@ async function refresh(cfg) {
 
 async function api(cfg, path, params = {}) {
   const url = `${baseUrl(cfg.url)}${path}?${new URLSearchParams(params)}`;
+  if (isNew(cfg)) {
+    const call = async () => request(url, { headers: { Authorization: `Bearer ${await greenlakeToken(cfg)}`, Accept: 'application/json' }, timeout: 20000 });
+    try { return await call(); }
+    catch (e) {
+      if (e.status === 401) { newToken.value = null; return call(); }
+      if (e.status === 403) throw new Error('Geen rechten: geef de API client in GreenLake toegang tot de Central-service (rol met lees-/monitoringrechten)');
+      if (e.status === 404) throw new Error('Pad niet gevonden: controleer de basis-URL (cluster)');
+      throw e;
+    }
+  }
   const call = () => request(url, { headers: { Authorization: `Bearer ${cfg.access_token}`, Accept: 'application/json' }, timeout: 20000 });
   try {
     if (!cfg.access_token) await refresh(cfg);
@@ -53,14 +89,61 @@ async function all(cfg, path, key) {
   return out;
 }
 
+// New Central: lijsten met cursor ("next")
+async function allNew(cfg, path) {
+  const out = [];
+  let next = null;
+  for (let i = 0; i < 50; i++) {
+    const r = await api(cfg, path, { limit: 100, ...(next ? { next } : {}) });
+    out.push(...(r?.items || []));
+    next = r?.next;
+    if (!next || !(r?.items || []).length) break;
+  }
+  return out;
+}
+
 def.test = async (cfg) => {
+  if (isNew(cfg)) {
+    const r = await api(cfg, '/network-monitoring/v1alpha1/aps', { limit: 1 });
+    return `Verbonden met New Central. ${r?.total ?? r?.count ?? 0} access points.`;
+  }
   const r = await api(cfg, '/monitoring/v2/aps', { limit: 1 });
-  return `Verbonden. ${r?.total ?? r?.count ?? 0} access points in Central.`;
+  return `Verbonden met Classic Central. ${r?.total ?? r?.count ?? 0} access points.`;
 };
 
 const st = (s) => (String(s).toLowerCase() === 'up' ? 'online' : String(s).toLowerCase() === 'down' ? 'offline' : 'unknown');
 
+// Velden van New Central defensief uitlezen (API is nog in v1alpha1)
+const pick = (o, ...keys) => { for (const k of keys) if (o?.[k] != null && o[k] !== '') return o[k]; return null; };
+const stNew = (s) => {
+  const v = String(s || '').toLowerCase();
+  if (['online', 'up', 'connected'].includes(v)) return 'online';
+  if (['offline', 'down', 'disconnected'].includes(v)) return 'offline';
+  return v ? 'warning' : 'unknown';
+};
+
+async function syncNew(cfg) {
+  const aps = await allNew(cfg, '/network-monitoring/v1alpha1/aps');
+  const sws = await allNew(cfg, '/network-monitoring/v1alpha1/switches');
+  let created = 0;
+  for (const [list, type] of [[aps, 'ap'], [sws, 'switch']]) {
+    for (const a of list) {
+      const serial = pick(a, 'serialNumber', 'serial', 'id');
+      const r = upsert({
+        source_key: `aruba:${serial}`, type, name: pick(a, 'deviceName', 'name', 'hostname') || serial,
+        ip: pick(a, 'ipv4', 'ipAddress', 'ip'), mac: pick(a, 'macAddress', 'mac'), serial, model: pick(a, 'model', 'partNumber'), merk: 'Aruba',
+        extra: { firmware: pick(a, 'firmwareVersion', 'softwareVersion'), site: pick(a, 'siteName', 'siteId'), switch_type: pick(a, 'switchType', 'deviceType') },
+      });
+      if (r.created) created++;
+      const status = pick(a, 'status', 'deviceStatus', 'health');
+      setStatus(r.id, stNew(status), 'aruba', status, { clients: pick(a, 'clientCount', 'clients'), uptime_s: pick(a, 'uptimeInSeconds', 'uptime') });
+    }
+  }
+  return `${aps.length} AP's en ${sws.length} switches bijgewerkt, ${created} nieuw.`;
+}
+
 def.sync = async (cfg) => {
+  if (isNew(cfg)) return syncNew(cfg);
   const aps = await all(cfg, '/monitoring/v2/aps', 'aps');
   const sws = await all(cfg, '/monitoring/v1/switches', 'switches');
   let created = 0;
@@ -81,6 +164,13 @@ def.sync = async (cfg) => {
 
 // Poorten van één switch (op aanvraag vanuit het detailpaneel)
 def.switchPorts = async (cfg, serial, switchType) => {
+  if (isNew(cfg)) {
+    const r = await api(cfg, `/network-monitoring/v1alpha1/switch/${encodeURIComponent(serial)}/interfaces`);
+    return (r?.items || []).map((p) => ({
+      port: pick(p, 'id', 'portNumber', 'name'), naam: pick(p, 'description', 'name'), status: pick(p, 'operStatus', 'status'),
+      snelheid: pick(p, 'speed'), vlan: pick(p, 'nativeVlan', 'vlan', 'accessVlan'), poe: pick(p, 'poePower', 'powerDrawn'), buur: pick(p, 'neighbour', 'lldpNeighbor', 'neighbourName'),
+    }));
+  }
   const path = /cx|aoscx/i.test(switchType || '') ? `/monitoring/v1/cx_switches/${encodeURIComponent(serial)}/ports` : `/monitoring/v1/switches/${encodeURIComponent(serial)}/ports`;
   const r = await api(cfg, path);
   return (r?.ports || []).map((p) => ({

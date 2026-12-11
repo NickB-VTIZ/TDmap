@@ -70,7 +70,7 @@ Een actieve koppeling synchroniseert automatisch volgens haar interval.
 | Koppeling | Wat | Nodig |
 |---|---|---|
 | **Synology Surveillance Station** | Camera's (nieuwe komen bij "nog te plaatsen"), status, snapshots | NAS-adres, aparte DSM-gebruiker zonder 2FA met kijkrechten in Surveillance Station |
-| **HPE Aruba Central** | AP's en switches: status, IP, MAC, serienummer, clients, PoE; poorten per switch op aanvraag | API Gateway-URL, client ID/secret, access + refresh token (Central › REST API). Tokens worden automatisch vernieuwd. |
+| **HPE Aruba Central** | AP's en switches: status, IP, MAC, serienummer, clients; poorten per switch op aanvraag | **New Central**: Personal API client uit GreenLake (Manage Workspace › Personal API clients) + basis-URL van je cluster (bv. `https://de3.api.central.arubanetworks.com`); TDmap haalt zelf tokens. **Classic**: API Gateway-URL + access/refresh token. |
 | **Shelly** | Online/offline, vermogen, schakelstand, temperatuur (Gen1 en Gen2/Pro) | IP-adressen in TDmap; optioneel het wachtwoord van de Shelly's |
 | **Loxone Miniserver** | Status, firmware, aantal ruimtes en functies | Adres + gebruiker met leesrechten |
 | **Modbus TCP** | Registers van Logo!, Countis, PM5000, SMA (per toestel in te stellen, met sjablonen) | IP-adressen; registerlijst per toestel via *Bewerken* |

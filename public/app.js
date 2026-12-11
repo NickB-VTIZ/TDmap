@@ -404,6 +404,7 @@
     if (f.type === 'bool') return `<label class="chk"><input type="checkbox" name="${f.key}" ${v ? 'checked' : ''}>${esc(f.label)}</label>`;
     if (f.type === 'secret') return `<label>${esc(f.label)} ${v?.set ? '<span class="pill">ingesteld</span>' : ''}
       <input type="password" name="${f.key}" autocomplete="new-password" placeholder="${v?.set ? 'Leeg laten = ongewijzigd' : ''}"></label>`;
+    if (f.type === 'select') return `<label>${esc(f.label)}<select name="${f.key}">${(f.options || []).map(([k, l]) => `<option value="${esc(k)}" ${String(v) === k ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select></label>`;
     return `<label>${esc(f.label)}<input name="${f.key}" type="${f.type === 'number' ? 'number' : 'text'}" value="${esc(v)}"${ph}></label>`;
   }
 
