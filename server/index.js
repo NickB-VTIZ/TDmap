@@ -137,7 +137,12 @@ app.get('/api/devices/:id/ports', sec.requireUser, wrap(async (req, res) => {
   if (!d || d.type !== 'switch' || !d.serial) return res.status(404).json({ error: 'Geen switch met serienummer (synchroniseer eerst Aruba Central)' });
   const cfg = integrations.store.getConfig('aruba');
   if (!cfg.enabled) return res.status(409).json({ error: 'Koppeling Aruba Central staat uit' });
-  res.json(await integrations.BY_ID.aruba.switchPorts(cfg, d.serial, J(d.extra).switch_type));
+  const ex = J(d.extra);
+  const ports = await integrations.BY_ID.aruba.switchPorts(cfg, d.serial, ex.switch_type, ex.site_id || ex.site);
+  // aantal poorten onthouden voor het frontpaneel
+  const n = ports.map((p) => parseInt(String(p.port).split('/').pop(), 10)).filter((x) => Number.isFinite(x) && x <= 96);
+  if (n.length) db.prepare("UPDATE devices SET extra = json_set(COALESCE(extra,'{}'), '$.poort_aantal', ?) WHERE id = ?").run(Math.max(...n), d.id);
+  res.json(ports);
 }));
 
 app.get('/api/traffic', sec.requireUser, (req, res) => res.json(traffic.view(req.user.role === 'admin')));

@@ -4,6 +4,7 @@
 const { request, baseUrl } = require('./http');
 const { upsert, setStatus } = require('./devices');
 const store = require('./store');
+const db = require('../db');
 const traffic = require('../traffic');
 
 // Twee varianten:
@@ -91,6 +92,12 @@ async function all(cfg, path, key) {
 }
 
 // New Central: lijsten met cursor ("next")
+// GA-versie (v1) eerst, anders de oudere v1alpha1
+async function allNewAny(cfg, kind) {
+  try { return await allNew(cfg, `/network-monitoring/v1/${kind}`); }
+  catch (e) { if (e.status === 404 || e.status === 400) return allNew(cfg, `/network-monitoring/v1alpha1/${kind}`); throw e; }
+}
+
 async function allNew(cfg, path) {
   const out = [];
   let next = null;
@@ -124,8 +131,8 @@ const stNew = (s) => {
 };
 
 async function syncNew(cfg) {
-  const aps = await allNew(cfg, '/network-monitoring/v1alpha1/aps');
-  const sws = await allNew(cfg, '/network-monitoring/v1alpha1/switches');
+  const aps = await allNewAny(cfg, 'aps');
+  const sws = await allNewAny(cfg, 'switches');
   let created = 0;
   for (const [list, type] of [[aps, 'ap'], [sws, 'switch']]) {
     for (const a of list) {
@@ -133,16 +140,27 @@ async function syncNew(cfg) {
       const r = upsert({
         source_key: `aruba:${serial}`, type, name: pick(a, 'deviceName', 'name', 'hostname') || serial,
         ip: pick(a, 'ipv4', 'ipAddress', 'ip'), mac: pick(a, 'macAddress', 'mac'), serial, model: pick(a, 'model', 'partNumber'), merk: 'Aruba',
-        extra: { firmware: pick(a, 'firmwareVersion', 'softwareVersion'), site: pick(a, 'siteName', 'siteId'), switch_type: pick(a, 'switchType', 'deviceType') },
+        extra: { firmware: pick(a, 'firmwareVersion', 'softwareVersion'), site: pick(a, 'siteName', 'siteId'), site_id: pick(a, 'siteId'), switch_type: pick(a, 'switchType', 'deviceType'), aruba_naam: pick(a, 'deviceName', 'name') },
       });
       if (r.created) created++;
       const status = pick(a, 'status', 'deviceStatus', 'health');
       setStatus(r.id, stNew(status), 'aruba', status, { clients: pick(a, 'clientCount', 'clients'), uptime_s: pick(a, 'uptimeInSeconds', 'uptime') });
     }
   }
+  // als een Excel-switch via IP gekoppeld werd: Aruba-naam overnemen en poorttoestellen meenemen
+  for (const s of sws) {
+    const ip = pick(s, 'ipv4', 'ipAddress', 'ip'), name = pick(s, 'deviceName', 'name');
+    if (!ip || !name) continue;
+    const d = db.prepare(`SELECT id, name, extra FROM devices WHERE type = 'switch' AND ip = ?`).get(ip);
+    if (d && d.name !== name) {
+      const ex = { ...(d.extra ? JSON.parse(d.extra) : {}), excel_naam: JSON.parse(d.extra || '{}').excel_naam || d.name };
+      db.prepare('UPDATE devices SET name = ?, extra = ? WHERE id = ?').run(name, JSON.stringify(ex), d.id);
+      db.prepare('UPDATE devices SET switch_name = ? WHERE switch_name = ?').run(name, d.name);
+    }
+  }
   let nClients = 0;
   try {
-    const cl = await allNew(cfg, '/network-monitoring/v1alpha1/clients');
+    const cl = await allNewAny(cfg, 'clients');
     traffic.setClients(cl.map((c) => ({
       ip: pick(c, 'ipv4', 'ipAddress', 'ip'), mac: pick(c, 'macAddress', 'mac'), name: pick(c, 'name', 'clientName', 'hostname', 'username'),
       serial: pick(c, 'connectedDeviceSerial', 'associatedDeviceSerial', 'connectedDeviceSerialNumber', 'apSerial', 'switchSerial', 'deviceSerial')
@@ -188,13 +206,33 @@ def.sync = async (cfg) => {
 };
 
 // Poorten van één switch (op aanvraag vanuit het detailpaneel)
-def.switchPorts = async (cfg, serial, switchType) => {
+def.switchPorts = async (cfg, serial, switchType, siteId) => {
   if (isNew(cfg)) {
-    const r = await api(cfg, `/network-monitoring/v1alpha1/switch/${encodeURIComponent(serial)}/interfaces`);
-    return (r?.items || []).map((p) => ({
-      port: pick(p, 'id', 'portNumber', 'name'), naam: pick(p, 'description', 'name'), status: pick(p, 'operStatus', 'status'),
-      snelheid: pick(p, 'speed'), vlan: pick(p, 'nativeVlan', 'vlan', 'accessVlan'), poe: pick(p, 'poePower', 'powerDrawn'), buur: pick(p, 'neighbour', 'lldpNeighbor', 'neighbourName'),
-    }));
+    const sn = encodeURIComponent(serial);
+    let r;
+    try { r = await api(cfg, `/network-monitoring/v1/switches/${sn}/interfaces`, { limit: 200 }); }
+    catch (e) {
+      if (e.status !== 404 && e.status !== 400) throw e;
+      r = await api(cfg, `/network-monitoring/v1alpha1/switch/${sn}/interfaces`, siteId ? { 'site-id': siteId } : {});
+    }
+    // PoE apart (optioneel)
+    const poe = new Map();
+    try {
+      const pr = await api(cfg, `/network-monitoring/v1/switches/${sn}/interface-poe`, { limit: 200 });
+      for (const p of (pr?.items || [])) poe.set(String(pick(p, 'id', 'portIndex', 'name', 'interfaceName')), pick(p, 'powerDrawnInWatts', 'powerDrawn', 'poePower', 'power'));
+    } catch { /* niet elke switch heeft PoE */ }
+    const list = Array.isArray(r) ? r : (r?.items || r?.interfaces || []);
+    return list.map((p) => {
+      const id = String(pick(p, 'id', 'portIndex', 'portNumber', 'name', 'interfaceName') ?? '');
+      const vlans = pick(p, 'nativeVlan', 'vlan', 'accessVlan', 'vlanId') ?? (Array.isArray(p.vlans) ? p.vlans.join(',') : null);
+      const nb = p.neighbour || p.neighbor || p.lldpNeighbor || p.lldp;
+      return {
+        port: id, naam: pick(p, 'description', 'alias', 'name'), status: pick(p, 'operStatus', 'status', 'linkStatus'),
+        admin: pick(p, 'adminStatus'), snelheid: pick(p, 'speed', 'speedMbps', 'negotiatedSpeed'), vlan: vlans,
+        poe: poe.get(id) ?? pick(p, 'poePower', 'powerDrawn', 'poePowerDrawn'),
+        buur: typeof nb === 'object' && nb ? (nb.systemName || nb.name || nb.deviceName || null) : (nb || pick(p, 'neighbourName', 'neighborName', 'connectedDevice')),
+      };
+    });
   }
   const path = /cx|aoscx/i.test(switchType || '') ? `/monitoring/v1/cx_switches/${encodeURIComponent(serial)}/ports` : `/monitoring/v1/switches/${encodeURIComponent(serial)}/ports`;
   const r = await api(cfg, path);

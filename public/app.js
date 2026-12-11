@@ -519,20 +519,23 @@
 
   // ---------- switches en patchkasten ----------
   const portKind = (label) => (/^ap/i.test(label || '') ? 't-ap' : /^cam/i.test(label || '') ? 't-camera' : /^(sw|blok|switch|uplink)/i.test(label || '') ? 't-switch' : '');
-  const portCount = (s) => {
+  const portCount = (s, live) => {
+    const liveMax = Math.max(0, ...((live || []).map((p) => parseInt(String(p.port).split('/').pop(), 10)).filter((x) => Number.isFinite(x) && x <= 96)));
+    if (liveMax || s.extra?.poort_aantal) return Math.max(liveMax, Number(s.extra?.poort_aantal) || 0);
     const m = /\b(8|12|16|24|48)\s*(?:p|g|port)/i.exec(`${s.model || ''}`);
     const fromModel = m ? Number(m[1]) : 0;
     const maxLabel = Math.max(0, ...((s.extra?.poorten || []).map((p) => parseInt(p.poort, 10)).filter(Number.isFinite)));
-    const n = Math.max(fromModel, maxLabel, 12);
-    return n <= 12 ? 12 : n <= 24 ? 24 : 48;
+    const n = Math.max(fromModel, maxLabel);
+    return !n ? 24 : n <= 12 ? 12 : n <= 24 ? 24 : 48;
   };
   const portNr = (p) => String(parseInt(String(p).split('/').pop(), 10));
 
   // Alle poorten van een switch samen: label en locatie uit Excel, gekoppeld toestel, live status uit Aruba
   function switchPorts(s, live) {
-    const n = portCount(s);
+    const n = portCount(s, live);
     const labels = new Map((s.extra?.poorten || []).map((p) => [portNr(p.poort), p]));
-    const devs = new Map(state.devices.filter((d) => d.switch_name === s.name && d.switch_port).map((d) => [portNr(d.switch_port), d]));
+    const names = [s.name, s.extra?.excel_naam].filter(Boolean);
+    const devs = new Map(state.devices.filter((d) => names.includes(d.switch_name) && d.switch_port).map((d) => [portNr(d.switch_port), d]));
     const liveMap = new Map((live || []).map((p) => [portNr(p.port), p]));
     return Array.from({ length: n }, (_, i) => {
       const nr = String(i + 1);

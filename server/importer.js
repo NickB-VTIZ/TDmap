@@ -268,12 +268,32 @@ async function importWorkbook(buffer) {
   let n = 0;
   db.transaction(() => {
     for (const d of devices) {
+      // Switch uit Excel die Aruba al kent onder een andere naam (zelfde IP): gegevens samenvoegen i.p.v. een dubbel toestel
+      if (d.type === 'switch' && d.ip) {
+        const twin = db.prepare(`SELECT * FROM devices WHERE type = 'switch' AND ip = ? AND (source_key IS NULL OR source_key != ?)`).get(d.ip, d.source_key);
+        if (twin) {
+          const ex = { ...(twin.extra ? JSON.parse(twin.extra) : {}), ...(d.extra || {}), excel_naam: d.name };
+          db.prepare(`UPDATE devices SET rack = COALESCE(rack, ?), model = COALESCE(model, ?), extra = ? WHERE id = ?`).run(d.rack || null, d.model || null, JSON.stringify(ex), twin.id);
+          const dup = db.prepare('SELECT * FROM devices WHERE source_key = ?').get(d.source_key);
+          if (dup) {
+            if (twin.x == null && dup.x != null) db.prepare('UPDATE devices SET floor_id = ?, x = ?, y = ?, room_code = ?, auto_placed = ? WHERE id = ?').run(dup.floor_id, dup.x, dup.y, dup.room_code, dup.auto_placed, twin.id);
+            db.prepare('DELETE FROM devices WHERE id = ?').run(dup.id);
+          }
+          n++;
+          continue;
+        }
+      }
       const row = { source_key: d.source_key, rack: d.rack || null, extra: JSON.stringify(d.extra || {}) };
       for (const c of cols) row[c] = d[c] ?? null;
       ins.run(row);
       n++;
     }
   })();
+  // toestellen op poorten van een samengevoegde switch verwijzen naar de naam uit Aruba
+  for (const sw of db.prepare(`SELECT name, extra FROM devices WHERE type = 'switch' AND extra LIKE '%excel_naam%'`).all()) {
+    const xn = JSON.parse(sw.extra).excel_naam;
+    if (xn && xn !== sw.name) db.prepare('UPDATE devices SET switch_name = ? WHERE switch_name = ?').run(sw.name, xn);
+  }
   // patchpanelen per rack vervangen door wat in de Excel staat
   const pps = parseWorkbook.lastPatchpanels || [];
   db.transaction(() => {
