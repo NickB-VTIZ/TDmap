@@ -1,22 +1,22 @@
-/* TDmap – frontend (vanilla JS + Leaflet) */
+/* TDmap – control room-interface (vanilla JS + Leaflet) */
 (() => {
   'use strict';
 
   const TYPES = {
-    camera: { label: "Camera's", one: 'Camera', color: 'var(--t-camera)', icon: '<path d="M4 7h3l2-2h6l2 2h3v12H4z" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="12" cy="13" r="3.5" fill="none" stroke="currentColor" stroke-width="2"/>' },
-    ap: { label: 'Access points', one: 'Access point', color: 'var(--t-ap)', icon: '<path d="M5 9a10 10 0 0 1 14 0M8 12.5a5.5 5.5 0 0 1 8 0" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/><circle cx="12" cy="17" r="2" fill="currentColor"/>' },
-    switch: { label: 'Switches', one: 'Switch', color: 'var(--t-switch)', icon: '<rect x="3" y="8" width="18" height="8" rx="1.5" fill="none" stroke="currentColor" stroke-width="2"/><path d="M7 12h.01M11 12h.01M15 12h.01" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"/>' },
+    camera: { label: "Camera's", one: 'Camera', color: 'var(--t-camera)', icon: '<path d="M4 7h3l2-2h6l2 2h3v12H4z" fill="none" stroke="currentColor" stroke-width="2.2"/><circle cx="12" cy="13" r="3.5" fill="none" stroke="currentColor" stroke-width="2.2"/>' },
+    ap: { label: "AP's", one: 'Access point', color: 'var(--t-ap)', icon: '<path d="M5 9a10 10 0 0 1 14 0M8 12.5a5.5 5.5 0 0 1 8 0" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/><circle cx="12" cy="17" r="2.2" fill="currentColor"/>' },
+    switch: { label: 'Switches', one: 'Switch', color: 'var(--t-switch)', icon: '<rect x="3" y="8" width="18" height="8" rx="1.5" fill="none" stroke="currentColor" stroke-width="2.2"/><path d="M7 12h.01M11 12h.01M15 12h.01" stroke="currentColor" stroke-width="2.8" stroke-linecap="round"/>' },
     shelly: { label: 'Shelly', one: 'Shelly', color: 'var(--t-shelly)', icon: '<path d="M13 3 5 14h6l-1 7 8-11h-6z" fill="currentColor"/>' },
-    loxone: { label: 'Loxone', one: 'Loxone', color: 'var(--t-loxone)', icon: '<path d="M4 11 12 4l8 7v9H4z" fill="none" stroke="currentColor" stroke-width="2"/><rect x="10" y="14" width="4" height="6" fill="currentColor"/>' },
-    modbus: { label: 'Modbus (Logo!, meters)', one: 'Modbus-toestel', color: 'var(--t-modbus)', icon: '<path d="M4 18a8 8 0 1 1 16 0" fill="none" stroke="currentColor" stroke-width="2"/><path d="M12 18l4-6" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>' },
-    sma: { label: 'SMA (zonnepanelen)', one: 'SMA-omvormer', color: 'var(--t-sma)', icon: '<circle cx="12" cy="12" r="4" fill="currentColor"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M5 5l2 2M17 17l2 2M5 19l2-2M17 7l2-2" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>' },
+    loxone: { label: 'Loxone', one: 'Loxone', color: 'var(--t-loxone)', icon: '<path d="M4 11 12 4l8 7v9H4z" fill="none" stroke="currentColor" stroke-width="2.2"/><rect x="10" y="14" width="4" height="6" fill="currentColor"/>' },
+    modbus: { label: 'Modbus', one: 'Modbus-toestel', color: 'var(--t-modbus)', icon: '<path d="M4 18a8 8 0 1 1 16 0" fill="none" stroke="currentColor" stroke-width="2.2"/><path d="M12 18l4-6" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/>' },
+    sma: { label: 'SMA', one: 'SMA-omvormer', color: 'var(--t-sma)', icon: '<circle cx="12" cy="12" r="4" fill="currentColor"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M5 5l2 2M17 17l2 2M5 19l2-2M17 7l2-2" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/>' },
     overig: { label: 'Overig', one: 'Toestel', color: 'var(--t-overig)', icon: '<circle cx="12" cy="12" r="5" fill="currentColor"/>' },
   };
   const STATUS = { online: 'Online', offline: 'Offline', warning: 'Waarschuwing', unknown: 'Onbekend' };
   const FIELDS = [
     ['ip', 'IP-adres'], ['mac', 'MAC'], ['serial', 'Serienummer'], ['merk', 'Merk'], ['model', 'Model'], ['protocol', 'Protocol'],
     ['functie', 'Functie'], ['gebouw', 'Gebouw'], ['locatie', 'Locatie (Excel)'], ['room_code', 'Lokaal op kaart'],
-    ['switch_name', 'Switch'], ['switch_port', 'Switchpoort'],
+    ['rack', 'Rack'], ['switch_name', 'Switch'], ['switch_port', 'Switchpoort'],
   ];
 
   // ---------- API ----------
@@ -27,23 +27,31 @@
     else if (body !== undefined) { opt.headers['Content-Type'] = 'application/json'; opt.body = JSON.stringify(body); }
     const r = await fetch(url, opt);
     const j = await r.json().catch(() => ({}));
-    if (r.status === 401 && url !== '/api/me' && url !== '/api/login') { location.reload(); throw new Error('Niet aangemeld'); }
+    if (r.status === 401 && !['/api/me', '/api/login', '/api/login/master'].includes(url)) { location.reload(); throw new Error('Niet aangemeld'); }
     if (!r.ok) throw Object.assign(new Error(j.error || r.statusText), { status: r.status });
     return j;
   }
 
   // ---------- state & helpers ----------
-  const state = { me: null, floors: [], floor: null, devices: [], markers: new Map(), layers: {}, visible: new Set(Object.keys(TYPES)), editing: false, selected: null };
+  const state = {
+    me: null, floors: [], floor: null, devices: [], markers: new Map(), layers: {},
+    visible: new Set(Object.keys(TYPES)), statusFilter: new Set(Object.keys(STATUS)),
+    editing: false, selected: null, traffic: { devices: {}, top: [] }, showTraffic: true, showLabels: false,
+  };
   const $ = (id) => document.getElementById(id);
   const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const svg = (type) => `<svg viewBox="0 0 24 24" aria-hidden="true">${(TYPES[type] || TYPES.overig).icon}</svg>`;
-  const badge = (type) => `<span class="tbadge" style="background:${(TYPES[type] || TYPES.overig).color}">${svg(type)}</span>`;
+  const tColor = (type) => (TYPES[type] || TYPES.overig).color;
+  const badge = (type) => `<span class="tbadge" style="background:${tColor(type)}">${svg(type)}</span>`;
   const stDot = (s) => `<span class="dot st-${esc(s || 'unknown')}"></span>`;
   const isAdmin = () => state.me?.role === 'admin';
-  const fmtTime = (t) => (t ? new Date(t.replace(' ', 'T') + 'Z').toLocaleString('nl-BE') : '-');
+  const fmtTime = (t) => (t ? new Date(String(t).includes('T') ? t : t.replace(' ', 'T') + 'Z').toLocaleString('nl-BE') : '-');
+  const fmtRate = (bps) => (bps >= 1e9 ? (bps / 1e9).toFixed(2) + ' Gb/s' : bps >= 1e6 ? (bps / 1e6).toFixed(bps >= 1e8 ? 0 : 1) + ' Mb/s' : bps >= 1e3 ? Math.round(bps / 1e3) + ' kb/s' : Math.round(bps || 0) + ' b/s');
+  const rateColor = (bps) => (bps >= 50e6 ? 'var(--bad)' : bps >= 10e6 ? 'var(--warn)' : 'var(--ok)');
   function toast(msg) { const t = $('toast'); t.textContent = msg; t.classList.remove('hidden'); clearTimeout(toast.t); toast.t = setTimeout(() => t.classList.add('hidden'), 3200); }
   function show(id) { for (const x of ['login', 'setup', 'app']) $(x).classList.toggle('hidden', x !== id); }
   function setAppName(n) { document.title = n; document.querySelectorAll('.appName').forEach((e) => { e.textContent = n; }); }
+  const floorName = (id) => (state.floors.find((f) => f.id === id) || {}).name || id;
 
   // ---------- opstart, setup, login ----------
   async function boot() {
@@ -54,20 +62,23 @@
     setAppName(state.me.appName || 'TDmap');
     show('app');
     $('accountBtn').textContent = state.me.username;
-    if (isAdmin()) { $('editToggleWrap').classList.remove('hidden'); $('settingsBtn').classList.remove('hidden'); }
+    if (isAdmin()) { $('editBtn').classList.remove('hidden'); $('settingsBtn').classList.remove('hidden'); }
     else $('unplacedHint').textContent = 'Een beheerder kan deze toestellen op de kaart plaatsen.';
-    state.floors = await api('GET', '/api/floors');
-    state.devices = await api('GET', '/api/devices');
-    $('floorSelect').innerHTML = state.floors.map((f) => `<option value="${esc(f.id)}">${esc(f.name)}</option>`).join('');
+    [state.floors, state.devices] = await Promise.all([api('GET', '/api/floors'), api('GET', '/api/devices')]);
+    $('floorTabs').innerHTML = state.floors.map((f) => `<button data-f="${esc(f.id)}">${esc(f.name)}</button>`).join('');
+    $('floorTabs').querySelectorAll('button').forEach((b) => { b.onclick = () => showFloor(b.dataset.f); });
     initMap();
     showFloor(state.floors[0].id);
-    setInterval(refreshDevices, 30e3); // live status verversen
+    refreshTraffic();
+    setInterval(refreshDevices, 30e3);
+    setInterval(refreshTraffic, 5e3);
   }
 
   $('setupForm').addEventListener('submit', async (e) => {
     e.preventDefault();
     const f = Object.fromEntries(new FormData(e.target));
     if (f.password !== f.password2) { $('setupError').textContent = 'Wachtwoorden komen niet overeen'; return; }
+    $('setupError').textContent = 'Controleren…';
     try { await api('POST', '/api/setup', { master: f.master, username: f.username, password: f.password }); location.reload(); }
     catch (err) { $('setupError').textContent = err.message; }
   });
@@ -97,16 +108,33 @@
     } catch { /* stil */ }
   }
 
+  async function refreshTraffic() {
+    if (document.hidden) return;
+    try { state.traffic = await api('GET', '/api/traffic'); } catch { return; }
+    const t = state.traffic;
+    $('kpiNet').textContent = t.updated ? fmtRate(t.total_bps) : '–';
+    $('kpiNet').style.color = t.updated ? rateColor(t.total_bps / 10) : '';
+    for (const [id, m] of state.markers) {
+      const d = state.devices.find((x) => x.id === id);
+      if (d && ['ap', 'switch'].includes(d.type)) m.setIcon(markerIcon(d));
+    }
+    renderTop();
+    const sel = state.devices.find((x) => x.id === state.selected);
+    if (sel && ['ap', 'switch'].includes(sel.type) && $('liveWrap')) $('liveWrap').innerHTML = liveBlock(sel);
+  }
+
   // ---------- kaart ----------
   let map, overlay, roomLayer;
+  let addMode = false;
   const toLL = (x, y) => L.latLng(-y, x);
   const fromLL = (ll) => ({ x: ll.lng, y: -ll.lat });
 
   function initMap() {
-    map = L.map('map', { crs: L.CRS.Simple, minZoom: -4, maxZoom: 1.5, zoomSnap: 0.25, zoomDelta: 0.5, attributionControl: false });
+    map = L.map('map', { crs: L.CRS.Simple, minZoom: -4, maxZoom: 1.5, zoomSnap: 0.25, zoomDelta: 0.5, attributionControl: false, zoomControl: false });
+    L.control.zoom({ position: 'bottomright' }).addTo(map);
     for (const t of Object.keys(TYPES)) state.layers[t] = L.layerGroup().addTo(map);
     roomLayer = L.layerGroup().addTo(map);
-    map.on('click', () => closeDetail());
+    map.on('click', (e) => { if (state.editing && addMode) return addAt(fromLL(e.latlng)); closeDetail(); });
     const el = map.getContainer();
     el.addEventListener('dragover', (e) => { if (state.editing) e.preventDefault(); });
     el.addEventListener('drop', async (e) => {
@@ -118,34 +146,42 @@
 
   function showFloor(id) {
     state.floor = state.floors.find((f) => f.id === id);
-    $('floorSelect').value = id;
+    $('floorTabs').querySelectorAll('button').forEach((b) => b.classList.toggle('on', b.dataset.f === id));
     const f = state.floor, b = L.latLngBounds(toLL(0, f.height), toLL(f.width, 0));
     if (overlay) overlay.remove();
     overlay = L.imageOverlay(f.image, b).addTo(map);
     overlay.bringToBack();
-    map.setMaxBounds(b.pad(0.25));
-    map.fitBounds(b);
+    map.setMaxBounds(b.pad(0.3));
+    map.fitBounds(b, { paddingTopLeft: [290, 80], paddingBottomRight: [20, 20] });
     drawRooms();
     renderAll();
   }
-  $('floorSelect').onchange = (e) => showFloor(e.target.value);
 
   function drawRooms() {
     roomLayer.clearLayers();
     for (const r of state.floor.rooms) {
       const c = L.circle(toLL(r.x, r.y + 20), { radius: 70, stroke: false, fillOpacity: 0, interactive: true });
-      c.bindTooltip(`<b>${esc(r.code)}</b> · ${esc(r.naam || '')}${r.opp ? ' · ' + esc(r.opp) : ''}`, { className: 'room-tip', direction: 'top' });
-      c.on('mouseover', () => c.setStyle({ fillOpacity: 0.12, fillColor: '#1f6feb' }));
+      c.bindTooltip(`<b>${esc(r.code)}</b> · ${esc(r.naam || '')}${r.opp ? ' · ' + esc(r.opp) : ''}`, { direction: 'top' });
+      c.on('mouseover', () => c.setStyle({ fillOpacity: 0.18, fillColor: '#39c5e0' }));
       c.on('mouseout', () => c.setStyle({ fillOpacity: 0 }));
-      c.on('click', (e) => { L.DomEvent.stop(e); showRoom(r); });
+      c.on('click', (e) => { L.DomEvent.stop(e); if (state.editing && addMode) return addAt({ x: r.x, y: r.y + 60 }); showRoom(r); });
       c.addTo(roomLayer);
     }
   }
 
   function markerIcon(d) {
-    const cls = ['dev-marker', d.auto_placed ? 'auto' : '', state.selected === d.id ? 'selected' : '', d.status === 'offline' ? 'offline' : ''].join(' ');
+    const tr = state.showTraffic ? state.traffic.devices?.[d.id] : null;
+    const bps = tr?.bps || 0;
+    const cls = ['dev', d.auto_placed ? 'auto' : '', state.selected === d.id ? 'sel' : '', d.status === 'offline' ? 'offline' : ''].join(' ');
+    let ring = '', rate = '';
+    if (bps > 50e3) {
+      const dia = Math.round(34 + Math.min(110, Math.log10(bps / 5e4) * 34));
+      ring = `<span class="ring" style="--d:${dia}px;--c:${rateColor(bps)}"></span>`;
+      if (bps >= 1e6) rate = `<span class="rate" style="--c:${rateColor(bps)}">${fmtRate(bps)}</span>`;
+    }
+    const lbl = state.showLabels ? `<span class="lbl">${esc(d.name)}</span>` : '';
     return L.divIcon({ className: '', iconSize: [30, 30], iconAnchor: [15, 15],
-      html: `<div class="${cls}" style="background:${(TYPES[d.type] || TYPES.overig).color}">${svg(d.type)}<span class="status st-${esc(d.status || 'unknown')}"></span></div>` });
+      html: `<div class="${cls}">${ring}<span class="core" style="background:${tColor(d.type)}">${svg(d.type)}</span><span class="st st-${esc(d.status || 'unknown')}"></span>${rate}${lbl}</div>` });
   }
 
   function renderAll() {
@@ -153,8 +189,9 @@
     state.markers.clear();
     for (const d of state.devices) {
       if (d.x == null || d.floor_id !== state.floor.id) continue;
+      if (!state.statusFilter.has(d.status in STATUS ? d.status : 'unknown')) continue;
       const m = L.marker(toLL(d.x, d.y), { icon: markerIcon(d), draggable: state.editing, riseOnHover: true, title: d.name });
-      m.bindTooltip(`${esc(d.name)} · ${esc(STATUS[d.status] || 'Onbekend')}`, { direction: 'top', offset: [0, -14] });
+      m.bindTooltip(`${esc(d.name)} · ${esc(STATUS[d.status] || 'Onbekend')}`, { direction: 'top', offset: [0, -16] });
       m.on('click', (e) => { L.DomEvent.stop(e); select(d.id); });
       m.on('dragend', () => moveDevice(d.id, fromLL(m.getLatLng())));
       m.addTo(state.layers[d.type] || state.layers.overig);
@@ -163,25 +200,32 @@
     for (const t of Object.keys(TYPES)) {
       if (state.visible.has(t)) map.addLayer(state.layers[t]); else map.removeLayer(state.layers[t]);
     }
-    renderLayers(); renderStatus(); renderUnplaced();
+    renderLayers(); renderStatus(); renderUnplaced(); renderTop();
   }
 
   function renderLayers() {
     const counts = {};
     for (const d of state.devices) counts[d.type] = (counts[d.type] || 0) + 1;
     $('layers').innerHTML = Object.entries(TYPES).filter(([t]) => counts[t]).map(([t, v]) =>
-      `<li><label><input type="checkbox" data-t="${t}" ${state.visible.has(t) ? 'checked' : ''}>${badge(t)}${esc(v.label)}</label><span class="n">${counts[t]}</span></li>`).join('');
-    $('layers').querySelectorAll('input').forEach((i) => { i.onchange = () => {
-      if (i.checked) { state.visible.add(i.dataset.t); map.addLayer(state.layers[i.dataset.t]); }
-      else { state.visible.delete(i.dataset.t); map.removeLayer(state.layers[i.dataset.t]); }
+      `<button class="chip ${state.visible.has(t) ? 'on' : ''}" data-t="${t}" aria-pressed="${state.visible.has(t)}"><span class="sw" style="background:${v.color}"></span>${esc(v.label)} <span class="n">${counts[t]}</span></button>`).join('');
+    $('layers').querySelectorAll('.chip').forEach((b) => { b.onclick = () => {
+      const t = b.dataset.t;
+      if (state.visible.has(t)) state.visible.delete(t); else state.visible.add(t);
+      renderAll();
     }; });
   }
 
   function renderStatus() {
     const c = { online: 0, offline: 0, warning: 0, unknown: 0 };
     for (const d of state.devices) c[d.status in c ? d.status : 'unknown']++;
-    $('statusSummary').innerHTML = Object.entries(STATUS).map(([k, l]) => `<li>${stDot(k)}${l}<span class="n">${c[k]}</span></li>`).join('')
-      + '<li><span class="ring dashed"></span>Automatisch geplaatst</li>';
+    $('kpiOn').textContent = c.online; $('kpiOff').textContent = c.offline;
+    $('statusFilter').innerHTML = Object.entries(STATUS).map(([k, l]) =>
+      `<button class="chip ${state.statusFilter.has(k) ? 'on' : ''}" data-s="${k}">${stDot(k)}${l} <span class="n">${c[k]}</span></button>`).join('');
+    $('statusFilter').querySelectorAll('.chip').forEach((b) => { b.onclick = () => {
+      const k = b.dataset.s;
+      if (state.statusFilter.has(k)) state.statusFilter.delete(k); else state.statusFilter.add(k);
+      renderAll();
+    }; });
   }
 
   function renderUnplaced() {
@@ -196,12 +240,32 @@
     });
   }
 
+  function renderTop() {
+    const t = state.traffic;
+    const rows = Object.entries(t.devices || {}).map(([id, v]) => ({ d: state.devices.find((x) => x.id === Number(id)), bps: v.bps }))
+      .filter((r) => r.d).sort((a, b) => b.bps - a.bps).slice(0, 8);
+    $('topPanel').classList.toggle('hidden', !t.updated);
+    $('topUpdated').textContent = t.error ? '· fout' : '';
+    const max = rows[0]?.bps || 1;
+    $('topList').innerHTML = rows.length ? rows.map((r) => `<li data-id="${r.d.id}">${badge(r.d.type)}<span>${esc(r.d.name)}<span class="sub"> ${esc(r.d.room_code || '')}</span></span><span class="mbps" style="color:${rateColor(r.bps)}">${fmtRate(r.bps)}</span>
+      <span class="bar-bg"><span class="bar-fg" style="display:block;width:${Math.max(3, (r.bps / max) * 100)}%"></span></span></li>`).join('')
+      : `<li class="muted small" style="cursor:default">${t.error ? esc(t.error) : 'Nog geen verkeer gekoppeld aan toestellen.'}</li>`;
+    $('topList').querySelectorAll('li[data-id]').forEach((li) => { li.onclick = () => select(Number(li.dataset.id)); });
+  }
+
+  function toggleBtn(id, key) {
+    $(id).onclick = () => { state[key] = !state[key]; $(id).classList.toggle('on', state[key]); $(id).setAttribute('aria-pressed', state[key]); renderAll(); };
+  }
+  toggleBtn('tTraffic', 'showTraffic');
+  toggleBtn('tLabels', 'showLabels');
+
   async function moveDevice(id, p) {
     try {
       const upd = await api('PATCH', `/api/devices/${id}`, { x: Math.round(p.x), y: Math.round(p.y), floor_id: state.floor.id });
       replaceDevice(upd);
       toast(`${upd.name} geplaatst${upd.room_code ? ' in ' + upd.room_code : ''}`);
-    } catch (e) { toast(e.message); renderAll(); }
+      return upd;
+    } catch (e) { toast(e.message); renderAll(); return null; }
   }
   function replaceDevice(upd) {
     const i = state.devices.findIndex((d) => d.id === upd.id);
@@ -210,19 +274,51 @@
     if (state.selected === upd.id) showDevice(upd);
   }
 
-  $('editToggle').onchange = (e) => {
-    state.editing = e.target.checked;
+  // ---------- bewerken + nieuw toestel ----------
+  $('editBtn').onclick = () => {
+    state.editing = !state.editing;
+    $('editBtn').setAttribute('aria-pressed', state.editing);
     document.body.classList.toggle('editing', state.editing);
     renderAll();
-    toast(state.editing ? 'Bewerkmodus aan: sleep toestellen om ze te verplaatsen' : 'Bewerkmodus uit');
+    if (state.editing) { toast('Bewerken aan: sleep toestellen of voeg er een toe'); openAddPanel(); }
+    else { addMode = false; map.getContainer().style.cursor = ''; closeDetail(); }
   };
+  function openAddPanel() {
+    state.selected = null;
+    $('detailBody').innerHTML = `<h3>Bewerken</h3>
+      <p class="muted">Sleep toestellen op de kaart of uit "Nog te plaatsen". Nieuw toestel toevoegen:</p>
+      <form id="addForm" class="form">
+        <label>Type<select name="type">${Object.entries(TYPES).map(([t, v]) => `<option value="${t}" ${t === 'switch' ? 'selected' : ''}>${esc(v.one)}</option>`).join('')}</select></label>
+        <label>Naam<input name="name" required></label>
+        <label>IP-adres<input name="ip"></label>
+        <label>Model<input name="model"></label>
+        <label>Rack (voor switches)<input name="rack" placeholder="bv. B012"></label>
+        <button type="submit" class="primary">Verder: klik op de kaart</button>
+      </form>
+      <p class="muted small">Switches uit Aruba Central komen automatisch bij "Nog te plaatsen".</p>`;
+    $('detail').classList.remove('hidden');
+    $('addForm').onsubmit = (e) => {
+      e.preventDefault();
+      addMode = Object.fromEntries(new FormData(e.target));
+      toast(`Klik op de kaart waar "${addMode.name}" moet komen`);
+      map.getContainer().style.cursor = 'crosshair';
+    };
+  }
+  async function addAt(p) {
+    const data = addMode; addMode = false; map.getContainer().style.cursor = '';
+    try {
+      const d = await api('POST', '/api/devices', data);
+      state.devices.push(d);
+      const placed = await moveDevice(d.id, p);
+      if (placed) select(placed.id);
+    } catch (e) { toast(e.message); }
+  }
 
   // ---------- detailpaneel ----------
-  function floorName(id) { return (state.floors.find((f) => f.id === id) || {}).name || id; }
-
   function select(id) {
     state.selected = id;
     const d = state.devices.find((x) => x.id === id);
+    if (!d) return;
     if (d.x != null && d.floor_id && d.floor_id !== state.floor.id) showFloor(d.floor_id); else renderAll();
     showDevice(d);
     if (d.x != null && d.floor_id === state.floor.id) {
@@ -231,32 +327,45 @@
     }
   }
 
+  function liveBlock(d) {
+    if (!state.traffic.updated) return '';
+    const tr = state.traffic.devices?.[d.id];
+    if (!tr) return `<div class="bigrate"><span class="v" style="color:var(--muted)">0</span><span class="muted">internetverkeer via dit toestel</span></div>`;
+    const clients = Array.isArray(tr.clients) ? tr.clients : null;
+    const n = clients ? clients.length : tr.clients;
+    return `<div class="bigrate"><span class="v" style="color:${rateColor(tr.bps)}">${fmtRate(tr.bps)}</span><span class="muted">naar internet${n ? `, ${n} clients` : ''}</span></div>
+      ${clients?.length ? `<table class="mini"><tr><th>Client</th><th>Toepassing</th><th class="num">Verkeer</th></tr>${clients.slice(0, 10).map((c) =>
+        `<tr><td>${esc(c.name || c.ip)}${c.name ? `<div class="sub">${esc(c.ip)}</div>` : ''}</td><td class="small">${esc((c.apps || []).join(', '))}</td><td class="num" style="color:${rateColor(c.bps)}">${fmtRate(c.bps)}</td></tr>`).join('')}</table>` : ''}`;
+  }
+
   function showDevice(d, keepExtras = false) {
     const rows = FIELDS.filter(([k]) => d[k]).map(([k, l]) => `<dt>${l}</dt><dd>${esc(d[k])}</dd>`).join('');
-    const extra = Object.entries(d.extra || {}).filter(([k, v]) => v != null && v !== '' && typeof v !== 'object' && !['syno_id'].includes(k))
+    const extra = Object.entries(d.extra || {}).filter(([k, v]) => v != null && v !== '' && typeof v !== 'object' && !['syno_id', 'tabblad'].includes(k))
       .map(([k, v]) => `<dt>${esc(k.replace(/_/g, ' '))}</dt><dd>${esc(v)}</dd>`).join('');
     const metrics = Object.entries(d.metrics || {}).filter(([, v]) => v != null && v !== '')
       .map(([k, v]) => `<dt>${esc(k.replace(/_/g, ' '))}</dt><dd>${esc(v)}</dd>`).join('');
     const isSynoCam = d.type === 'camera' && d.extra?.syno_id;
-    const link = d.ip && ['shelly', 'loxone', 'sma', 'switch'].includes(d.type) ? `<a href="http://${esc(d.ip)}" target="_blank" rel="noopener noreferrer">Webinterface openen</a>` : '';
+    const link = d.ip && ['shelly', 'loxone', 'sma', 'switch'].includes(d.type) ? `<a href="http://${esc(d.ip)}" target="_blank" rel="noopener noreferrer" style="color:var(--accent)">Webinterface openen</a>` : '';
     const prev = keepExtras ? { snap: $('snapWrap')?.innerHTML, ports: $('portsWrap')?.innerHTML } : {};
     $('detailBody').innerHTML = `
       <h3>${badge(d.type)}${esc(d.name)}</h3>
       <div class="muted small">${esc((TYPES[d.type] || TYPES.overig).one)}${d.room_code ? ' · lokaal ' + esc(d.room_code) : (d.x != null ? '' : ' · nog niet geplaatst')}${d.floor_id ? ' · ' + esc(floorName(d.floor_id)) : ''}</div>
       <div class="row"><span class="pill">${stDot(d.status)}${esc(STATUS[d.status] || 'Onbekend')}${d.status_detail ? ' · ' + esc(d.status_detail) : ''}</span>
-        ${d.status_source ? `<span class="muted small">via ${esc(d.status_source)}${d.last_seen ? ', laatst gezien ' + esc(fmtTime(d.last_seen)) : ''}</span>` : ''}</div>
-      ${d.auto_placed ? `<div class="note">Automatisch geplaatst op basis van de locatie in Excel. Klopt de plek?${isAdmin() ? ' Bevestig of versleep in bewerkmodus.' : ''}</div>` : ''}
+        ${d.status_source ? `<span class="muted small">via ${esc(d.status_source)}${d.last_seen ? ', gezien ' + esc(fmtTime(d.last_seen)) : ''}</span>` : ''}</div>
+      ${['ap', 'switch'].includes(d.type) ? `<div id="liveWrap">${liveBlock(d)}</div>` : ''}
+      ${d.auto_placed ? `<div class="note">Automatisch geplaatst op basis van de locatie in Excel. Klopt de plek?${isAdmin() ? ' Bevestig of versleep in Bewerken.' : ''}</div>` : ''}
       <dl>${rows}${extra}</dl>
-      ${metrics ? `<h2 class="small muted">Live waarden</h2><dl>${metrics}</dl>` : ''}
+      ${metrics ? `<h2 class="sub">Live waarden</h2><dl>${metrics}</dl>` : ''}
       ${d.notes ? `<div class="note">${esc(d.notes)}</div>` : ''}
       ${link}
-      <div class="actions">
-        ${isSynoCam && state.me.can_view_cameras ? '<button class="ghost" id="aSnap">Snapshot tonen</button>' : ''}
-        ${d.type === 'switch' && d.serial ? '<button class="ghost" id="aPorts">Poorten tonen</button>' : ''}
+      <div class="row">
+        ${isSynoCam && state.me.can_view_cameras ? '<button class="ghost" id="aSnap">Snapshot</button>' : ''}
+        ${d.type === 'switch' ? '<button class="ghost" id="aRack">In rack tonen</button>' : ''}
+        ${d.type === 'switch' && d.serial ? '<button class="ghost" id="aPorts">Live poorten</button>' : ''}
       </div>
       <div id="snapWrap">${prev.snap || ''}</div><div id="portsWrap">${prev.ports || ''}</div>
-      ${isAdmin() ? `<div class="actions">
-        ${d.auto_placed ? '<button id="aConfirm">Plaats bevestigen</button>' : ''}
+      ${isAdmin() ? `<div class="row">
+        ${d.auto_placed ? '<button class="primary" id="aConfirm">Plaats bevestigen</button>' : ''}
         <button class="ghost" id="aEdit">Bewerken</button>
         ${d.x != null ? '<button class="ghost" id="aUnplace">Van kaart halen</button>' : ''}
       </div>` : ''}`;
@@ -267,17 +376,18 @@
         const r = await fetch(`/api/devices/${d.id}/snapshot`, { credentials: 'same-origin' });
         if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || 'Mislukt');
         const url = URL.createObjectURL(await r.blob());
-        $('snapWrap').innerHTML = `<img class="snapshot" alt="Snapshot van ${esc(d.name)}" src="${url}"><p class="muted small">Opgevraagd ${new Date().toLocaleTimeString('nl-BE')}. Deze opvraging wordt gelogd.</p>`;
+        $('snapWrap').innerHTML = `<img class="snapshot" alt="Snapshot van ${esc(d.name)}" src="${url}"><p class="muted small">Opgevraagd ${new Date().toLocaleTimeString('nl-BE')}; deze opvraging wordt gelogd.</p>`;
       } catch (e) { $('snapWrap').innerHTML = `<p class="error small">${esc(e.message)}</p>`; }
     };
     if ($('aPorts')) $('aPorts').onclick = async () => {
       $('portsWrap').innerHTML = '<p class="muted small">Poorten ophalen…</p>';
       try {
         const ports = await api('GET', `/api/devices/${d.id}/ports`);
-        $('portsWrap').innerHTML = `<table class="ports"><tr><th>Poort</th><th>Status</th><th>VLAN</th><th>PoE</th><th>Buur</th></tr>${ports.map((p) =>
+        $('portsWrap').innerHTML = `<table class="mini"><tr><th>Poort</th><th>Status</th><th>VLAN</th><th>PoE</th><th>Buur</th></tr>${ports.map((p) =>
           `<tr><td>${esc(p.port)}${p.naam ? ' ' + esc(p.naam) : ''}</td><td>${esc(p.status)}</td><td>${esc(p.vlan ?? '')}</td><td>${esc(p.poe ?? '')}</td><td>${esc(p.buur ?? '')}</td></tr>`).join('')}</table>`;
       } catch (e) { $('portsWrap').innerHTML = `<p class="error small">${esc(e.message)}</p>`; }
     };
+    if ($('aRack')) $('aRack').onclick = () => openRacks(d.id);
     if (!isAdmin()) return;
     if ($('aConfirm')) $('aConfirm').onclick = async () => replaceDevice(await api('PATCH', `/api/devices/${d.id}`, { confirm: true }));
     if ($('aUnplace')) $('aUnplace').onclick = async () => replaceDevice(await api('PATCH', `/api/devices/${d.id}`, { x: null }));
@@ -295,18 +405,16 @@
       <form id="editForm" class="form">
         ${f('name', 'Naam')}
         <label>Type<select name="type">${Object.entries(TYPES).map(([t, v]) => `<option value="${t}" ${t === d.type ? 'selected' : ''}>${esc(v.one)}</option>`).join('')}</select></label>
-        ${f('ip', 'IP-adres (eventueel ip:poort)')}${f('locatie', 'Locatie')}${f('switch_name', 'Switch')}${f('switch_port', 'Switchpoort')}
+        ${f('ip', 'IP-adres (eventueel ip:poort)')}${f('model', 'Model')}${f('locatie', 'Locatie')}${f('rack', 'Rack')}${f('switch_name', 'Switch')}${f('switch_port', 'Switchpoort')}
         <label>Notities<textarea name="notes" rows="3">${esc(d.notes)}</textarea></label>
         ${isModbus ? `<label>Modbus-registers (JSON)
           <textarea name="modbus" class="code" rows="8" placeholder='[{"name":"Vermogen","address":30775,"type":"holding","datatype":"int32","unit":"W","unitId":3}]'>${esc(d.extra?.modbus ? JSON.stringify(d.extra.modbus, null, 1) : '')}</textarea></label>
           <label>Sjabloon invoegen<select id="preset"><option value="">Kies…</option>${Object.entries(modbusPresets).map(([k, p]) => `<option value="${esc(k)}">${esc(p.label)}</option>`).join('')}</select></label>` : ''}
-        <div class="actions"><button type="submit">Opslaan</button><button type="button" class="ghost" id="eCancel">Annuleren</button>
+        <div class="row"><button type="submit" class="primary">Opslaan</button><button type="button" class="ghost" id="eCancel">Annuleren</button>
           <button type="button" class="danger" id="eDelete">Verwijderen</button></div>
       </form>`;
     $('eCancel').onclick = () => showDevice(d);
-    if ($('preset')) $('preset').onchange = (e) => {
-      const p = modbusPresets[e.target.value]; if (p) e.target.form.modbus.value = JSON.stringify(p.registers, null, 1);
-    };
+    if ($('preset')) $('preset').onchange = (e) => { const p = modbusPresets[e.target.value]; if (p) e.target.form.modbus.value = JSON.stringify(p.registers, null, 1); };
     $('eDelete').onclick = async () => {
       if ($('eDelete').dataset.sure !== '1') { $('eDelete').dataset.sure = '1'; $('eDelete').textContent = 'Zeker? Klik opnieuw'; return; }
       await api('DELETE', `/api/devices/${d.id}`);
@@ -326,10 +434,12 @@
   function showRoom(r) {
     state.selected = null;
     const here = state.devices.filter((d) => d.room_code === r.code && d.floor_id === state.floor.id);
+    const bps = here.reduce((a, d) => a + (state.traffic.devices?.[d.id]?.bps || 0), 0);
     $('detailBody').innerHTML = `<h3>${esc(r.code)}</h3>
       <div class="muted small">${esc(r.naam || '')}${r.opp ? ' · ' + esc(r.opp) : ''} · blok ${esc(r.gebouw)} · ${esc(state.floor.name)}</div>
-      <h2 class="small muted" style="margin-top:16px">Toestellen in dit lokaal (${here.length})</h2>
-      <ul class="roomlist">${here.map((d) => `<li data-id="${d.id}">${stDot(d.status)}${badge(d.type)}${esc(d.name)}</li>`).join('') || '<li class="muted">Geen</li>'}</ul>`;
+      ${state.traffic.updated ? `<div class="bigrate"><span class="v" style="color:${rateColor(bps)}">${fmtRate(bps)}</span><span class="muted">internetverkeer in dit lokaal</span></div>` : ''}
+      <h2 class="sub">Toestellen (${here.length})</h2>
+      <ul class="list">${here.map((d) => `<li data-id="${d.id}">${stDot(d.status)}${badge(d.type)}${esc(d.name)}</li>`).join('') || '<li class="muted">Geen</li>'}</ul>`;
     $('detailBody').querySelectorAll('li[data-id]').forEach((li) => { li.onclick = () => select(Number(li.dataset.id)); });
     $('detail').classList.remove('hidden');
     renderAll();
@@ -337,20 +447,21 @@
 
   function closeDetail() { $('detail').classList.add('hidden'); if (state.selected != null) { state.selected = null; renderAll(); } }
   $('detailClose').onclick = closeDetail;
-  document.addEventListener('keydown', (e) => { if (e.key === 'Escape') { if (!$('modal').classList.contains('hidden')) closeModal(); else closeDetail(); } });
 
   // ---------- zoeken ----------
   $('search').addEventListener('input', (e) => {
     const q = e.target.value.trim().toLowerCase();
-    if (!q) { $('searchResults').innerHTML = ''; return; }
-    const hay = (d) => [d.name, d.ip, d.mac, d.serial, d.locatie, d.room_code, d.switch_name, d.merk, d.model, d.functie].join(' ').toLowerCase();
+    const box = $('searchResults');
+    if (!q) { box.classList.add('hidden'); box.innerHTML = ''; return; }
+    const hay = (d) => [d.name, d.ip, d.mac, d.serial, d.locatie, d.room_code, d.switch_name, d.rack, d.merk, d.model, d.functie].join(' ').toLowerCase();
     const devs = state.devices.filter((d) => hay(d).includes(q)).slice(0, 25);
-    const rooms = state.floors.flatMap((f) => f.rooms.map((r) => ({ ...r, floor: f.id })))
-      .filter((r) => `${r.code} ${r.naam}`.toLowerCase().includes(q)).slice(0, 8);
-    $('searchResults').innerHTML =
-      devs.map((d) => `<li data-id="${d.id}">${badge(d.type)}<div><div>${esc(d.name)}</div><div class="sub">${esc([d.ip, d.room_code || (d.x != null ? floorName(d.floor_id) : 'niet geplaatst'), STATUS[d.status]].filter(Boolean).join(' · '))}</div></div></li>`).join('') +
-      rooms.map((r) => `<li data-room="${esc(r.code)}" data-floor="${esc(r.floor)}"><span class="tbadge" style="background:#adb5bd">⌂</span><div><div>${esc(r.code)}</div><div class="sub">${esc([r.naam, floorName(r.floor)].filter(Boolean).join(' · '))}</div></div></li>`).join('');
-    $('searchResults').querySelectorAll('li').forEach((li) => { li.onclick = () => {
+    const rooms = state.floors.flatMap((f) => f.rooms.map((r) => ({ ...r, floor: f.id }))).filter((r) => `${r.code} ${r.naam}`.toLowerCase().includes(q)).slice(0, 8);
+    box.innerHTML = devs.map((d) => `<li data-id="${d.id}">${stDot(d.status)}${badge(d.type)}<div><div>${esc(d.name)}</div><div class="sub">${esc([d.ip, d.room_code || (d.x != null ? floorName(d.floor_id) : 'niet geplaatst')].filter(Boolean).join(' · '))}</div></div></li>`).join('')
+      + rooms.map((r) => `<li data-room="${esc(r.code)}" data-floor="${esc(r.floor)}"><span class="tbadge" style="background:#8b98a9">⌂</span><div><div>${esc(r.code)}</div><div class="sub">${esc([r.naam, floorName(r.floor)].filter(Boolean).join(' · '))}</div></div></li>`).join('')
+      || '<li class="muted">Niets gevonden</li>';
+    box.classList.remove('hidden');
+    box.querySelectorAll('li[data-id], li[data-room]').forEach((li) => { li.onclick = () => {
+      box.classList.add('hidden'); $('search').value = '';
       if (li.dataset.id) return select(Number(li.dataset.id));
       if (li.dataset.floor !== state.floor.id) showFloor(li.dataset.floor);
       const r = state.floor.rooms.find((x) => x.code === li.dataset.room);
@@ -358,6 +469,69 @@
       showRoom(r);
     }; });
   });
+  document.addEventListener('keydown', (e) => {
+    const tag = document.activeElement?.tagName;
+    if (e.key === '/' && tag !== 'INPUT' && tag !== 'TEXTAREA' && tag !== 'SELECT') { e.preventDefault(); $('search').focus(); }
+    if (e.key === 'Escape') {
+      if (!$('modal').classList.contains('hidden')) closeModal();
+      else if (!$('racks').classList.contains('hidden')) $('racks').classList.add('hidden');
+      else { $('searchResults').classList.add('hidden'); closeDetail(); }
+    }
+  });
+
+  // ---------- racks ----------
+  $('racksBtn').onclick = () => openRacks();
+  $('racksClose').onclick = () => $('racks').classList.add('hidden');
+  const portKind = (label) => (/^ap/i.test(label || '') ? 't-ap' : /^cam/i.test(label || '') ? 't-camera' : /^(sw|blok|switch)/i.test(label || '') ? 't-switch' : 't-other');
+  const portCount = (s) => {
+    const m = /\b(8|12|16|24|48)\s*(?:p|g|port)/i.exec(`${s.model || ''}`);
+    const fromModel = m ? Number(m[1]) : 0;
+    const maxLabel = Math.max(0, ...((s.extra?.poorten || []).map((p) => parseInt(p.poort, 10)).filter(Number.isFinite)));
+    const n = Math.max(fromModel, maxLabel, 12);
+    return n <= 12 ? 12 : n <= 24 ? 24 : 48;
+  };
+  async function openRacks(focusId) {
+    $('racks').classList.remove('hidden');
+    $('racksBody').innerHTML = '<p class="muted">Laden…</p>';
+    let racks;
+    try { racks = await api('GET', '/api/racks'); } catch (e) { $('racksBody').innerHTML = `<p class="error">${esc(e.message)}</p>`; return; }
+    $('racksBody').innerHTML = (racks.map((r) => `<article class="rack"><h3>${esc(r.rack)} <span class="count">${r.switches.length} switch${r.switches.length === 1 ? '' : 'es'}</span></h3>
+      ${r.switches.map((s) => {
+        const n = portCount(s);
+        const labels = new Map((s.extra?.poorten || []).map((p) => [String(parseInt(p.poort, 10)), p]));
+        const devs = new Map(s.toestellen.map((t) => [String(parseInt(t.switch_port, 10)), t]));
+        const bps = state.traffic.devices?.[s.id]?.bps || 0;
+        const cells = Array.from({ length: n }, (_, i) => {
+          const nr = String(i + 1), lab = labels.get(nr), dev = devs.get(nr);
+          const tip = [`Poort ${nr}`, lab && `${lab.label}${lab.locatie ? ' · ' + lab.locatie : ''}`, dev && `${dev.name} (${STATUS[dev.status] || 'onbekend'})`].filter(Boolean).join('\n');
+          return `<div class="port ${lab ? 'used ' + portKind(lab.label) : ''} ${dev ? 'has-dev' : ''}" data-port="${nr}" ${dev ? `data-dev="${dev.id}"` : ''} title="${esc(tip)}">${nr}${dev ? `<span class="pst st-${esc(dev.status || 'unknown')}"></span>` : ''}</div>`;
+        }).join('');
+        return `<div class="unit" data-sw="${s.id}" ${focusId === s.id ? 'style="border-color:var(--accent)"' : ''}>
+          <div class="unit-head">${stDot(s.status)}<span class="nm" data-sel="${s.id}">${esc(s.name)}</span><span class="muted small">${esc([s.model, s.ip].filter(Boolean).join(' · '))}</span>
+            ${bps ? `<span class="mbps" style="color:${rateColor(bps)}">${fmtRate(bps)}</span>` : ''}
+            <span style="margin-left:auto"></span>${s.serial ? `<button class="ghost small" data-live="${s.id}">Live poorten</button>` : ''}</div>
+          <div class="ports" style="--cols:${Math.ceil(n / 2)}">${cells}</div></div>`;
+      }).join('')}</article>`).join('') || '<p class="muted">Nog geen switches. Importeer de Excel of synchroniseer Aruba Central.</p>')
+      + '<div class="legend-row" style="grid-column:1/-1"><span><i style="background:color-mix(in srgb,var(--t-ap) 30%,#18222e)"></i>AP</span><span><i style="background:color-mix(in srgb,var(--t-camera) 30%,#18222e)"></i>Camera</span><span><i style="background:color-mix(in srgb,var(--t-switch) 30%,#18222e)"></i>Switch/blok</span><span><i style="background:#233041"></i>Ander toestel</span><span><i style="background:#18222e;border:1px solid #263345"></i>Vrij/onbekend</span><span><i style="box-shadow:inset 0 -2px 0 var(--ok);background:#18222e"></i>Link up (live)</span></div>';
+    $('racksBody').querySelectorAll('[data-dev]').forEach((p) => { p.onclick = () => { $('racks').classList.add('hidden'); select(Number(p.dataset.dev)); }; });
+    $('racksBody').querySelectorAll('[data-sel]').forEach((p) => { p.onclick = () => { $('racks').classList.add('hidden'); select(Number(p.dataset.sel)); }; });
+    $('racksBody').querySelectorAll('[data-live]').forEach((b) => { b.onclick = async () => {
+      b.textContent = 'Ophalen…';
+      try {
+        const ports = await api('GET', `/api/devices/${b.dataset.live}/ports`);
+        const unit = $('racksBody').querySelector(`[data-sw="${b.dataset.live}"]`);
+        for (const p of ports) {
+          const nr = String(parseInt(String(p.port).split('/').pop(), 10));
+          const el = unit.querySelector(`[data-port="${nr}"]`);
+          if (!el) continue;
+          el.classList.add(/up/i.test(p.status) ? 'up' : 'down');
+          el.title += `\nLive: ${p.status}${p.vlan ? ' · VLAN ' + p.vlan : ''}${p.poe ? ' · PoE ' + p.poe : ''}${p.buur ? ' · ' + p.buur : ''}`;
+        }
+        b.textContent = 'Bijgewerkt';
+      } catch (e) { b.textContent = 'Fout'; toast(e.message); }
+    }; });
+    if (focusId) $('racksBody').querySelector(`[data-sw="${focusId}"]`)?.scrollIntoView({ block: 'center' });
+  }
 
   // ---------- modals ----------
   function openModal(html) { $('modalBody').innerHTML = html; $('modal').classList.remove('hidden'); }
@@ -365,32 +539,32 @@
   $('modalClose').onclick = closeModal;
   $('modal').addEventListener('click', (e) => { if (e.target === $('modal')) closeModal(); });
 
-  // mijn account
   $('accountBtn').onclick = () => {
     if (state.me.is_system) {
-      openModal(`<h2>Noodtoegang</h2><p>Je bent aangemeld met het masterwachtwoord. Maak via Instellingen › Gebruikers een gewoon beheerdersaccount aan of reset er een, en meld daarna af.</p>`);
+      openModal('<h2>Noodtoegang</h2><p>Je bent aangemeld met het masterwachtwoord. Maak via Instellingen › Gebruikers een gewoon beheerdersaccount aan of reset er een, en meld daarna af.</p>');
       return;
     }
     openModal(`<h2>Mijn account</h2>
-      <p class="muted">${esc(state.me.username)} · ${state.me.role === 'admin' ? 'beheerder' : 'kijker'}${state.me.can_view_cameras ? ' · mag camerabeelden zien' : ''}</p>
-      <form id="pwForm" class="form">
+      <p class="muted">${esc(state.me.username)} · ${isAdmin() ? 'beheerder' : 'kijker'}${state.me.can_view_cameras ? ' · mag camerabeelden zien' : ''}</p>
+      <form id="pwForm" class="form" style="max-width:420px">
         <label>Huidig wachtwoord<input type="password" name="current" required autocomplete="current-password"></label>
         <label>Nieuw wachtwoord<input type="password" name="password" required autocomplete="new-password"></label>
         <label>Herhaal nieuw wachtwoord<input type="password" name="password2" required autocomplete="new-password"></label>
-        <div class="actions"><button type="submit">Wachtwoord wijzigen</button></div>
-        <p class="muted small">Na het wijzigen word je op alle andere toestellen afgemeld.</p>
+        <div class="row"><button type="submit" class="primary">Wachtwoord wijzigen</button></div>
+        <p class="muted small">Daarna word je op alle andere toestellen afgemeld.</p>
         <p id="pwMsg" class="result"></p>
       </form>`);
     $('pwForm').onsubmit = async (e) => {
       e.preventDefault();
       const f = Object.fromEntries(new FormData(e.target));
-      if (f.password !== f.password2) { $('pwMsg').className = 'result err'; $('pwMsg').textContent = 'Wachtwoorden komen niet overeen'; return; }
-      try { await api('POST', '/api/me/password', { current: f.current, password: f.password }); $('pwMsg').className = 'result ok'; $('pwMsg').textContent = 'Wachtwoord gewijzigd'; e.target.reset(); }
-      catch (err) { $('pwMsg').className = 'result err'; $('pwMsg').textContent = err.message; }
+      const m = $('pwMsg');
+      if (f.password !== f.password2) { m.className = 'result err'; m.textContent = 'Wachtwoorden komen niet overeen'; return; }
+      try { await api('POST', '/api/me/password', { current: f.current, password: f.password }); m.className = 'result ok'; m.textContent = 'Wachtwoord gewijzigd'; e.target.reset(); }
+      catch (err) { m.className = 'result err'; m.textContent = err.message; }
     };
   };
 
-  // instellingen (admin)
+  // ---------- instellingen ----------
   $('settingsBtn').onclick = () => openSettings('integrations');
   const TABS = { integrations: 'Koppelingen', general: 'Algemeen', users: 'Gebruikers', data: 'Gegevens', audit: 'Audit log' };
   function openSettings(tab) {
@@ -402,22 +576,20 @@
   function fieldInput(f, v) {
     const ph = f.placeholder ? ` placeholder="${esc(f.placeholder)}"` : '';
     if (f.type === 'bool') return `<label class="chk"><input type="checkbox" name="${f.key}" ${v ? 'checked' : ''}>${esc(f.label)}</label>`;
-    if (f.type === 'secret') return `<label>${esc(f.label)} ${v?.set ? '<span class="pill">ingesteld</span>' : ''}
-      <input type="password" name="${f.key}" autocomplete="new-password" placeholder="${v?.set ? 'Leeg laten = ongewijzigd' : ''}"></label>`;
+    if (f.type === 'secret') return `<label>${esc(f.label)} ${v?.set ? '<span class="pill">ingesteld</span>' : ''}<input type="password" name="${f.key}" autocomplete="new-password" placeholder="${v?.set ? 'Leeg laten = ongewijzigd' : ''}"></label>`;
     if (f.type === 'select') return `<label>${esc(f.label)}<select name="${f.key}">${(f.options || []).map(([k, l]) => `<option value="${esc(k)}" ${String(v) === k ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select></label>`;
     return `<label>${esc(f.label)}<input name="${f.key}" type="${f.type === 'number' ? 'number' : 'text'}" value="${esc(v)}"${ph}></label>`;
   }
 
   async function tabIntegrations() {
     const list = await api('GET', '/api/admin/integrations');
-    $('tabBody').innerHTML = `<p class="muted small">Wachtwoorden en tokens worden versleuteld bewaard en nooit terug naar de browser gestuurd.
-      Daarnaast controleert TDmap zelf de bereikbaarheid van elk toestel met een IP-adres (instelbaar bij Algemeen).</p>` + list.map((i) => `
+    $('tabBody').innerHTML = `<p class="muted small">Wachtwoorden en tokens worden versleuteld bewaard en nooit terug naar de browser gestuurd. TDmap controleert daarnaast zelf de bereikbaarheid van elk toestel met een IP-adres (zie Algemeen).</p>` + list.map((i) => `
       <form class="card" data-id="${i.id}">
         <h3>${esc(i.name)} <label class="chk small" style="margin-left:auto"><input type="checkbox" name="__enabled" ${i.enabled ? 'checked' : ''}> Actief</label></h3>
         <div class="desc">${esc(i.description)} ${esc(i.help || '')}</div>
         <div class="grid2">${i.fields.map((f) => fieldInput(f, i.values[f.key])).join('')}</div>
         <div class="row">
-          <button type="submit">Opslaan</button>
+          <button type="submit" class="primary">Opslaan</button>
           <button type="button" class="ghost" data-act="test">Verbinding testen</button>
           ${i.canSync ? '<button type="button" class="ghost" data-act="sync">Nu synchroniseren</button>' : ''}
           <span class="muted small">${i.last_ok ? 'Laatst gelukt: ' + esc(fmtTime(i.last_ok)) : 'Nog niet gesynchroniseerd'}${i.last_result ? ' · ' + esc(i.last_result) : ''}</span>
@@ -431,21 +603,19 @@
       const say = (ok, msg) => { res.className = 'result ' + (ok ? 'ok' : 'err'); res.textContent = msg; };
       const collect = () => {
         const values = {};
-        for (const f of def.fields) {
-          const el = form.elements[f.key];
-          values[f.key] = f.type === 'bool' ? el.checked : el.value;
-        }
+        for (const f of def.fields) { const el = form.elements[f.key]; values[f.key] = f.type === 'bool' ? el.checked : el.value; }
         return { enabled: form.elements.__enabled.checked, values };
       };
       const save = async () => { await api('PUT', `/api/admin/integrations/${def.id}`, collect()); form.querySelectorAll('input[type=password]').forEach((x) => { x.value = ''; }); };
       form.onsubmit = async (e) => { e.preventDefault(); try { await save(); say(true, 'Opgeslagen'); } catch (err) { say(false, err.message); } };
       form.querySelectorAll('[data-act]').forEach((b) => { b.onclick = async () => {
-        say(true, b.dataset.act === 'test' ? 'Testen…' : 'Synchroniseren…'); res.className = 'result muted';
+        res.className = 'result muted'; res.textContent = b.dataset.act === 'test' ? 'Testen…' : 'Synchroniseren…';
         try {
           await save();
           const r = await api('POST', `/api/admin/integrations/${def.id}/${b.dataset.act}`);
           say(true, r.message);
-          if (b.dataset.act === 'sync') { state.devices = await api('GET', '/api/devices'); renderAll(); }
+          if (b.dataset.act === 'test' && def.id === 'barracuda') { const p = form.elements.sessions_path; if (p && /via (\S+):/.test(r.message)) p.value = /via (\S+):/.exec(r.message)[1]; }
+          if (b.dataset.act === 'sync') { state.devices = await api('GET', '/api/devices'); renderAll(); refreshTraffic(); }
         } catch (err) { say(false, err.message); }
       }; });
     });
@@ -453,14 +623,12 @@
 
   async function tabGeneral() {
     const { schema, values } = await api('GET', '/api/admin/settings');
-    $('tabBody').innerHTML = `<form id="genForm" class="form">${Object.entries(schema).map(([k, s]) => fieldInput({ key: k, label: s.label, type: s.type }, values[k])).join('')}
-      <div class="actions"><button type="submit">Opslaan</button></div><p class="result" id="genMsg"></p></form>`;
+    $('tabBody').innerHTML = `<form id="genForm" class="form" style="max-width:480px">${Object.entries(schema).map(([k, s]) => fieldInput({ key: k, label: s.label, type: s.type }, values[k])).join('')}
+      <div class="row"><button type="submit" class="primary">Opslaan</button></div><p class="result" id="genMsg"></p></form>`;
     $('genForm').onsubmit = async (e) => {
       e.preventDefault();
-      try {
-        const v = await api('PUT', '/api/admin/settings', Object.fromEntries(new FormData(e.target)));
-        setAppName(v.app_name); $('genMsg').className = 'result ok'; $('genMsg').textContent = 'Opgeslagen';
-      } catch (err) { $('genMsg').className = 'result err'; $('genMsg').textContent = err.message; }
+      try { const v = await api('PUT', '/api/admin/settings', Object.fromEntries(new FormData(e.target))); setAppName(v.app_name); $('genMsg').className = 'result ok'; $('genMsg').textContent = 'Opgeslagen'; }
+      catch (err) { $('genMsg').className = 'result err'; $('genMsg').textContent = err.message; }
     };
   }
 
@@ -472,15 +640,15 @@
         <td><select data-f="role"><option value="viewer" ${u.role === 'viewer' ? 'selected' : ''}>Kijker</option><option value="admin" ${u.role === 'admin' ? 'selected' : ''}>Beheerder</option></select></td>
         <td><input type="checkbox" data-f="can_view_cameras" ${u.can_view_cameras || u.role === 'admin' ? 'checked' : ''} ${u.role === 'admin' ? 'disabled' : ''}></td>
         <td class="small">${esc(fmtTime(u.last_login))}</td><td>${u.sessions}</td>
-        <td class="row" style="margin:0"><button class="ghost" data-a="pw">Wachtwoord</button><button class="ghost" data-a="block">${u.disabled ? 'Deblokkeren' : 'Blokkeren'}</button>
-          <button class="ghost" data-a="logout">Afmelden</button><button class="danger" data-a="del">Verwijderen</button></td></tr>`).join('')}</table>
+        <td><div class="row" style="margin:0"><button class="ghost" data-a="pw">Wachtwoord</button><button class="ghost" data-a="block">${u.disabled ? 'Deblokkeren' : 'Blokkeren'}</button>
+          <button class="ghost" data-a="logout">Afmelden</button><button class="danger" data-a="del">Verwijderen</button></div></td></tr>`).join('')}</table>
       <h3 style="margin-top:20px">Nieuwe gebruiker</h3>
       <form id="newUser" class="grid2">
         <label>Gebruikersnaam<input name="username" required autocomplete="off"></label>
         <label>Wachtwoord<input name="password" type="password" required autocomplete="new-password"></label>
         <label>Rol<select name="role"><option value="viewer">Kijker</option><option value="admin">Beheerder</option></select></label>
         <label class="chk"><input type="checkbox" name="can_view_cameras">Mag camerabeelden zien</label>
-        <div><button type="submit">Toevoegen</button></div>
+        <div><button type="submit" class="primary">Toevoegen</button></div>
       </form><p class="result" id="userMsg"></p>`;
     const msg = (ok, t) => { $('userMsg').className = 'result ' + (ok ? 'ok' : 'err'); $('userMsg').textContent = t; };
     $('tabBody').querySelectorAll('tr[data-id]').forEach((tr) => {
@@ -492,7 +660,7 @@
       tr.querySelector('[data-a=logout]').onclick = () => patch({ logout: true }, 'Alle sessies afgemeld');
       tr.querySelector('[data-a=pw]').onclick = () => {
         const cell = tr.lastElementChild;
-        cell.innerHTML = '<input type="password" placeholder="Nieuw wachtwoord" autocomplete="new-password"><button>Opslaan</button>';
+        cell.innerHTML = '<div class="row" style="margin:0"><input type="password" placeholder="Nieuw wachtwoord" autocomplete="new-password"><button class="primary">Opslaan</button></div>';
         cell.querySelector('button').onclick = () => patch({ password: cell.querySelector('input').value }, 'Wachtwoord gewijzigd');
       };
       tr.querySelector('[data-a=del]').onclick = async (e) => {
@@ -509,9 +677,8 @@
 
   function tabData() {
     $('tabBody').innerHTML = `<div class="card"><h3>Excel importeren</h3>
-      <p class="desc">Lees <code>NetwerkVTIZ.xlsx</code> (opnieuw) in. Gegevens uit Excel worden bijgewerkt; posities, bevestigingen en notities blijven behouden.
-      De kolommen met gebruikersnamen en wachtwoorden worden nooit gelezen.</p>
-      <div class="row"><button id="impBtn">Bestand kiezen…</button><span class="result" id="impMsg"></span></div></div>`;
+      <p class="desc">Lees <code>NetwerkVTIZ.xlsx</code> (opnieuw) in. Gegevens uit Excel worden bijgewerkt; posities, racks, bevestigingen, notities en Modbus-registers blijven behouden. De kolommen met gebruikersnamen en wachtwoorden worden nooit gelezen.</p>
+      <div class="row"><button id="impBtn" class="primary">Bestand kiezen…</button><span class="result" id="impMsg"></span></div></div>`;
     $('impBtn').onclick = () => $('importFile').click();
   }
   $('importFile').onchange = async (e) => {

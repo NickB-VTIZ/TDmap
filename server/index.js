@@ -10,6 +10,7 @@ const audit = require('./audit');
 const { auth, users } = require('./routes/auth');
 const integrations = require('./integrations');
 const { importWorkbook, roomIndex } = require('./importer');
+const traffic = require('./traffic');
 
 const app = express();
 app.disable('x-powered-by');
@@ -48,7 +49,7 @@ app.get('/api/devices', sec.requireUser, (req, res) => {
   res.json(db.prepare('SELECT * FROM devices ORDER BY type, name').all().map(rowOut));
 });
 
-const EDITABLE = ['type', 'name', 'merk', 'model', 'ip', 'mac', 'serial', 'gebouw', 'locatie', 'functie', 'protocol', 'switch_name', 'switch_port', 'notes'];
+const EDITABLE = ['type', 'name', 'merk', 'model', 'ip', 'mac', 'serial', 'gebouw', 'locatie', 'functie', 'protocol', 'switch_name', 'switch_port', 'rack', 'notes'];
 
 function validModbus(list) {
   if (!Array.isArray(list) || list.length > 30) return false;
@@ -130,6 +131,20 @@ app.get('/api/devices/:id/ports', sec.requireUser, wrap(async (req, res) => {
   if (!cfg.enabled) return res.status(409).json({ error: 'Koppeling Aruba Central staat uit' });
   res.json(await integrations.BY_ID.aruba.switchPorts(cfg, d.serial, J(d.extra).switch_type));
 }));
+
+app.get('/api/traffic', sec.requireUser, (req, res) => res.json(traffic.view(req.user.role === 'admin')));
+
+// Racks: switches gegroepeerd per rack
+app.get('/api/racks', sec.requireUser, (req, res) => {
+  const sws = db.prepare(`SELECT * FROM devices WHERE type = 'switch' ORDER BY rack, name`).all().map(rowOut);
+  const attached = db.prepare(`SELECT id, name, type, switch_name, switch_port, status FROM devices WHERE switch_name IS NOT NULL`).all();
+  const racks = {};
+  for (const s of sws) {
+    const key = s.rack || 'Niet toegewezen';
+    (racks[key] ||= []).push({ ...s, toestellen: attached.filter((a) => a.switch_name === s.name) });
+  }
+  res.json(Object.entries(racks).map(([rack, switches]) => ({ rack, switches })));
+});
 
 // ---------- instellingen (admin) ----------
 const admin = express.Router();

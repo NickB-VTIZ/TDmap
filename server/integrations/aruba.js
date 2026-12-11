@@ -4,6 +4,7 @@
 const { request, baseUrl } = require('./http');
 const { upsert, setStatus } = require('./devices');
 const store = require('./store');
+const traffic = require('../traffic');
 
 // Twee varianten:
 //  - "new":     New Central op HPE GreenLake. Personal API client (Client ID + secret) uit GreenLake >
@@ -139,7 +140,30 @@ async function syncNew(cfg) {
       setStatus(r.id, stNew(status), 'aruba', status, { clients: pick(a, 'clientCount', 'clients'), uptime_s: pick(a, 'uptimeInSeconds', 'uptime') });
     }
   }
-  return `${aps.length} AP's en ${sws.length} switches bijgewerkt, ${created} nieuw.`;
+  let nClients = 0;
+  try {
+    const cl = await allNew(cfg, '/network-monitoring/v1alpha1/clients');
+    traffic.setClients(cl.map((c) => ({
+      ip: pick(c, 'ipv4', 'ipAddress', 'ip'), mac: pick(c, 'macAddress', 'mac'), name: pick(c, 'name', 'clientName', 'hostname', 'username'),
+      serial: pick(c, 'connectedDeviceSerial', 'associatedDeviceSerial', 'connectedDeviceSerialNumber', 'apSerial', 'switchSerial', 'deviceSerial')
+        || c.connectedDevice?.serialNumber || c.associatedDevice?.serialNumber || null,
+      port: pick(c, 'connectedPort', 'interfaceName', 'port', 'portNumber'),
+    })));
+    nClients = cl.length;
+  } catch (e) { console.warn('[aruba] clients:', e.message); }
+  return `${aps.length} AP's, ${sws.length} switches en ${nClients} clients bijgewerkt, ${created} nieuw.`;
+}
+
+async function classicClients(cfg) {
+  const out = [];
+  for (const [path, key] of [['/monitoring/v1/clients/wireless', 'clients'], ['/monitoring/v1/clients/wired', 'clients']]) {
+    try {
+      const list = await all(cfg, path, key);
+      for (const c of list) out.push({ ip: c.ip_address, mac: c.macaddr, name: c.name || c.username, serial: c.associated_device, port: c.interface_port || null });
+    } catch (e) { console.warn('[aruba] clients:', e.message); }
+  }
+  traffic.setClients(out);
+  return out.length;
 }
 
 def.sync = async (cfg) => {
@@ -159,7 +183,8 @@ def.sync = async (cfg) => {
     if (r.created) created++;
     setStatus(r.id, st(s.status), 'aruba', s.status, { uptime_s: s.uptime, poe_w: s.poe_consumption });
   }
-  return `${aps.length} AP's en ${sws.length} switches bijgewerkt, ${created} nieuw.`;
+  const nClients = await classicClients(cfg);
+  return `${aps.length} AP's, ${sws.length} switches en ${nClients} clients bijgewerkt, ${created} nieuw.`;
 };
 
 // Poorten van één switch (op aanvraag vanuit het detailpaneel)

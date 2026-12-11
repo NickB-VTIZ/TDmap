@@ -4,10 +4,13 @@ Eén kaart van VTI Zandhoven met alle camera's, netwerktoestellen en gebouwbehee
 met live status en koppelingen naar de systemen erachter.
 
 - **Grondplannen** gelijkvloers en eerste verdieping (uit AutoCAD-PDF), 185 lokalen herkend.
+- **Control room-interface**: donkere schermvullende kaart met zwevende panelen, live tellers (internetverkeer, online/offline), filters op type en status. Sneltoets `/` om te zoeken.
+- **Live internetverkeer** (Barracuda CloudGen) als gloeiende ring met Mb/s op elk AP en elke switch, plus een lijst van de grootste verbruikers.
+- **Racks**: switches per rack met alle poorten en wat erop hangt (uit Excel), live status van de toestellen en live poortstatus uit Aruba.
 - **Lagen** per type: camera's, AP's, switches, Shelly, Loxone, Modbus (Logo!, meters), SMA.
 - **Live status** op elk icoon (online / offline / waarschuwing / onbekend), automatisch ververst.
 - **Zoeken** op naam, IP, MAC, serienummer, lokaal of switch, over alle verdiepingen.
-- **Bewerkmodus**: toestellen verslepen, "nog te plaatsen" naar de kaart slepen, automatische plaatsing bevestigen.
+- **Bewerken**: toestellen verslepen, "nog te plaatsen" naar de kaart slepen, automatische plaatsing bevestigen, nieuwe toestellen (bv. switches) toevoegen door op de kaart te klikken.
 - **Excel-import** van `NetwerkVTIZ.xlsx` (wachtwoordkolommen worden nooit gelezen).
 - **Koppelingen**: Synology Surveillance Station, HPE Aruba Central, Shelly, Loxone, Modbus TCP/SMA + ingebouwde bereikbaarheidscontrole.
 
@@ -71,6 +74,7 @@ Een actieve koppeling synchroniseert automatisch volgens haar interval.
 |---|---|---|
 | **Synology Surveillance Station** | Camera's (nieuwe komen bij "nog te plaatsen"), status, snapshots | NAS-adres, aparte DSM-gebruiker zonder 2FA met kijkrechten in Surveillance Station |
 | **HPE Aruba Central** | AP's en switches: status, IP, MAC, serienummer, clients; poorten per switch op aanvraag | **New Central**: Personal API client uit GreenLake (Manage Workspace › Personal API clients) + basis-URL van je cluster (bv. `https://de3.api.central.arubanetworks.com`); TDmap haalt zelf tokens. **Classic**: API Gateway-URL + access/refresh token. |
+| **Barracuda CloudGen Firewall** | Live internetverkeer per client, opgeteld per AP/switch (via de clientlijst van Aruba), top-verbruikers en toepassingen | REST API Service aan (poort 8443) + Access Token. *Verbinding testen* zoekt zelf het juiste sessiepad. Clientgegevens ziet enkel een beheerder; er wordt niets bewaard. |
 | **Shelly** | Online/offline, vermogen, schakelstand, temperatuur (Gen1 en Gen2/Pro) | IP-adressen in TDmap; optioneel het wachtwoord van de Shelly's |
 | **Loxone Miniserver** | Status, firmware, aantal ruimtes en functies | Adres + gebruiker met leesrechten |
 | **Modbus TCP** | Registers van Logo!, Countis, PM5000, SMA (per toestel in te stellen, met sjablonen) | IP-adressen; registerlijst per toestel via *Bewerken* |

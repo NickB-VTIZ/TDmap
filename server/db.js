@@ -125,6 +125,7 @@ seedFloors();
 // Migraties
 const cols = (t) => db.prepare(`PRAGMA table_info(${t})`).all().map((c) => c.name);
 if (!cols('users').includes('is_system')) db.exec('ALTER TABLE users ADD COLUMN is_system INTEGER DEFAULT 0');
+if (!cols('devices').includes('rack')) db.exec('ALTER TABLE devices ADD COLUMN rack TEXT');
 
 // Geheimen van koppelingen uit versie 0.2.0 omzetten naar de sleutel uit het masterwachtwoord
 {

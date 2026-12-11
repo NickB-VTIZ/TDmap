@@ -61,10 +61,18 @@ function updateSecrets(id, patch) {
   db.prepare('UPDATE integrations SET secrets = ? WHERE id = ?').run(encrypt(JSON.stringify(sec)), id);
 }
 
+// Eén gewoon veld bijwerken (bv. het gevonden API-pad)
+function saveField(id, key, value) {
+  const r = row(id);
+  const cfg = JSON.parse(r.config || '{}');
+  cfg[key] = value;
+  db.prepare('UPDATE integrations SET config = ? WHERE id = ?').run(JSON.stringify(cfg), id);
+}
+
 function recordRun(id, ok, result) {
   row(id);
   if (ok) db.prepare(`UPDATE integrations SET last_run = datetime('now'), last_ok = datetime('now'), last_error = NULL, last_result = ? WHERE id = ?`).run(result || null, id);
   else db.prepare(`UPDATE integrations SET last_run = datetime('now'), last_error = ? WHERE id = ?`).run(String(result).slice(0, 500), id);
 }
 
-module.exports = { getConfig, publicView, save, updateSecrets, recordRun };
+module.exports = { getConfig, publicView, save, updateSecrets, recordRun, saveField };

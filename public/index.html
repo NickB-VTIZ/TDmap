@@ -4,88 +4,116 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex, nofollow">
+<meta name="color-scheme" content="dark">
 <title>TDmap</title>
 <link rel="stylesheet" href="/vendor/leaflet/leaflet.css">
 <link rel="stylesheet" href="/style.css">
 </head>
 <body>
 
-<div id="login" class="login hidden">
-  <form id="loginForm" class="login-card">
-    <h1 class="appName">TDmap</h1>
-    <p class="muted">Meld je aan met je TDmap-account.</p>
+<!-- aanmelden / installatie -->
+<div id="login" class="gate hidden">
+  <form id="loginForm" class="gate-card">
+    <div class="logo"><span class="logo-dot"></span><span class="appName">TDmap</span></div>
     <label>Gebruikersnaam<input name="username" autocomplete="username" required></label>
     <label>Wachtwoord<input name="password" type="password" autocomplete="current-password" required></label>
-    <button type="submit">Aanmelden</button>
+    <button type="submit" class="primary">Aanmelden</button>
     <p id="loginError" class="error"></p>
-    <button type="button" class="linkbtn" id="showMaster">Noodtoegang met masterwachtwoord</button>
+    <button type="button" class="link" id="showMaster">Noodtoegang met masterwachtwoord</button>
   </form>
-  <form id="masterForm" class="login-card hidden">
-    <h1>Noodtoegang</h1>
+  <form id="masterForm" class="gate-card hidden">
+    <div class="logo"><span class="logo-dot warn"></span>Noodtoegang</div>
     <p class="muted">Meld aan als beheerder met het masterwachtwoord uit <code>.env</code>. Elke poging wordt gelogd.</p>
     <label>Masterwachtwoord<input name="password" type="password" autocomplete="off" required></label>
-    <button type="submit">Aanmelden</button>
+    <button type="submit" class="primary">Aanmelden</button>
     <p id="masterError" class="error"></p>
-    <button type="button" class="linkbtn" id="showLogin">Terug</button>
+    <button type="button" class="link" id="showLogin">Terug</button>
   </form>
 </div>
 
-<div id="setup" class="login hidden">
-  <form id="setupForm" class="login-card">
-    <h1>TDmap instellen</h1>
-    <p class="muted">Eerste gebruik. Bevestig met het masterwachtwoord uit <code>.env</code> en maak de beheerder aan.</p>
+<div id="setup" class="gate hidden">
+  <form id="setupForm" class="gate-card">
+    <div class="logo"><span class="logo-dot"></span>TDmap instellen</div>
+    <p class="muted">Bevestig met het masterwachtwoord uit <code>.env</code> en maak de eerste beheerder aan.</p>
     <label>Masterwachtwoord<input name="master" type="password" required autocomplete="off"></label>
     <label>Gebruikersnaam beheerder<input name="username" required autocomplete="username"></label>
-    <label>Wachtwoord<input name="password" type="password" required autocomplete="new-password" minlength="12"></label>
+    <label>Wachtwoord<input name="password" type="password" required autocomplete="new-password"></label>
     <label>Herhaal wachtwoord<input name="password2" type="password" required autocomplete="new-password"></label>
-    <button type="submit">Beheerder aanmaken</button>
+    <button type="submit" class="primary">Beheerder aanmaken</button>
     <p id="setupError" class="error"></p>
   </form>
 </div>
 
-<div id="app" class="app hidden">
-  <header class="topbar">
-    <div class="brand appName">TDmap</div>
-    <select id="floorSelect" title="Verdieping"></select>
-    <div class="spacer"></div>
-    <label id="editToggleWrap" class="switch hidden" title="Toestellen verslepen en plaatsen">
-      <input type="checkbox" id="editToggle"><span>Bewerkmodus</span>
-    </label>
-    <button id="settingsBtn" class="ghost hidden">Instellingen</button>
-    <button id="accountBtn" class="ghost" title="Mijn account"></button>
-    <button id="logoutBtn" class="ghost">Afmelden</button>
+<!-- hoofdscherm -->
+<div id="app" class="hidden">
+  <main id="map"></main>
+
+  <header class="bar glass">
+    <div class="logo"><span class="logo-dot"></span><span class="appName">TDmap</span></div>
+    <nav id="floorTabs" class="seg" aria-label="Verdieping"></nav>
+    <div class="search">
+      <input id="search" type="search" placeholder="Zoek toestel, IP, lokaal…  ( / )" autocomplete="off">
+      <ul id="searchResults" class="results glass hidden"></ul>
+    </div>
+    <div class="kpis">
+      <div class="kpi" title="Live verkeer naar internet (Barracuda)"><span class="k-label">Internet</span><span id="kpiNet" class="k-val">–</span></div>
+      <div class="kpi" title="Online toestellen"><span class="k-label">Online</span><span id="kpiOn" class="k-val ok">–</span></div>
+      <div class="kpi" title="Offline toestellen"><span class="k-label">Offline</span><span id="kpiOff" class="k-val bad">–</span></div>
+    </div>
+    <div class="actions">
+      <button id="racksBtn" class="ghost">Racks</button>
+      <button id="editBtn" class="ghost hidden" aria-pressed="false">Bewerken</button>
+      <button id="settingsBtn" class="ghost hidden">Instellingen</button>
+      <button id="accountBtn" class="ghost"></button>
+      <button id="logoutBtn" class="ghost icon" title="Afmelden" aria-label="Afmelden">⏻</button>
+    </div>
   </header>
 
-  <aside class="sidebar">
-    <div class="search">
-      <input id="search" type="search" placeholder="Zoek op naam, IP, lokaal, switch…" autocomplete="off">
-      <ul id="searchResults" class="results"></ul>
-    </div>
+  <aside class="panel left glass">
     <section>
       <h2>Lagen</h2>
-      <ul id="layers" class="layers"></ul>
+      <div id="layers" class="chips"></div>
     </section>
     <section>
       <h2>Status</h2>
-      <ul id="statusSummary" class="legend small"></ul>
+      <div id="statusFilter" class="chips"></div>
+    </section>
+    <section>
+      <h2>Weergave</h2>
+      <div class="chips">
+        <button class="chip on" id="tTraffic" aria-pressed="true"><span class="sw traffic"></span>Verkeer</button>
+        <button class="chip" id="tLabels" aria-pressed="false">Namen</button>
+      </div>
     </section>
     <section id="unplacedSection">
       <h2>Nog te plaatsen <span id="unplacedCount" class="count"></span></h2>
-      <p class="muted small" id="unplacedHint">Zet de bewerkmodus aan en sleep een toestel naar zijn plek op de kaart.</p>
-      <ul id="unplaced" class="unplaced"></ul>
+      <p class="muted small" id="unplacedHint">Zet Bewerken aan en sleep een toestel naar zijn plek.</p>
+      <ul id="unplaced" class="list"></ul>
     </section>
   </aside>
 
-  <main id="map"></main>
+  <aside id="topPanel" class="panel right-bottom glass">
+    <h2>Grootste verbruikers <span id="topUpdated" class="muted small"></span></h2>
+    <ol id="topList" class="toplist"></ol>
+  </aside>
 
-  <aside id="detail" class="detail hidden">
+  <aside id="detail" class="drawer glass hidden">
     <button class="close" id="detailClose" aria-label="Sluiten">×</button>
     <div id="detailBody"></div>
   </aside>
+
+  <section id="racks" class="overlay hidden" aria-label="Racks">
+    <div class="overlay-head">
+      <h2>Racks</h2>
+      <p class="muted">Switches per rack met wat er op elke poort hangt. Het lampje toont de live status van het toestel; "Live poorten" haalt de poortstatus uit Aruba.</p>
+      <button class="close" id="racksClose" aria-label="Sluiten">×</button>
+    </div>
+    <div id="racksBody" class="racks"></div>
+  </section>
 </div>
 
 <div id="modal" class="modal hidden" role="dialog" aria-modal="true">
-  <div class="modal-card">
+  <div class="modal-card glass">
     <button class="close" id="modalClose" aria-label="Sluiten">×</button>
     <div id="modalBody"></div>
   </div>

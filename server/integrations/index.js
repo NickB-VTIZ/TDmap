@@ -3,7 +3,7 @@ const store = require('./store');
 const settings = require('../settings');
 const reachability = require('./reachability');
 
-const LIST = [require('./synology'), require('./aruba'), require('./shelly'), require('./loxone'), require('./modbus')];
+const LIST = [require('./synology'), require('./aruba'), require('./barracuda'), require('./shelly'), require('./loxone'), require('./modbus')];
 const BY_ID = Object.fromEntries(LIST.map((d) => [d.id, d]));
 
 const running = new Set();
@@ -32,13 +32,26 @@ function start() {
     const now = Date.now();
     for (const def of LIST) {
       const cfg = store.getConfig(def.id);
-      if (!cfg.enabled) continue;
+      if (!cfg.enabled || def.fast) continue;
       const every = Math.max(1, Number(cfg.interval_min || 5)) * 60e3;
       if (now - (lastRun[def.id] || 0) < every - 5e3) continue;
       lastRun[def.id] = now;
       run(def.id).catch((e) => console.warn(`[${def.id}] ${e.message}`));
     }
   }, 60e3).unref();
+
+  // Snelle koppelingen (live verkeer): eigen interval in seconden, zonder overlappende runs
+  const fastTick = () => {
+    for (const def of LIST.filter((d) => d.fast)) {
+      const cfg = store.getConfig(def.id);
+      if (!cfg.enabled || !cfg.sessions_path) continue;
+      const every = Math.max(5, Number(cfg.interval_sec || 15)) * 1000;
+      if (Date.now() - (lastRun[def.id] || 0) < every - 500 || running.has(def.id)) continue;
+      lastRun[def.id] = Date.now();
+      run(def.id).catch(() => {});
+    }
+  };
+  setInterval(fastTick, 2500).unref();
 
   const tickReach = async () => {
     const sec = settings.get('status_interval_sec');

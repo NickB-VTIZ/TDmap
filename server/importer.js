@@ -130,12 +130,14 @@ function parseSwitchSheet(rows, sheetName) {
     const ip = /^\d+\.\d+\.\d+\.\d+$/.test(locOdd[0] || '') ? locOdd[0] : null;
     const model = typeEven[0] && /aruba|cx|cisco|hp/i.test(typeEven[0]) ? typeEven[0] : null;
 
+    let sw = out.find((d) => d.type === 'switch' && d.name === name);
     if (!seenSwitch.has(name)) {
       seenSwitch.add(name);
-      out.push({
+      sw = {
         source_key: `sw:${norm(name)}`, type: 'switch', name, merk: model ? model.split(' ')[0] : null, model,
-        ip, gebouw, locatie: `Rack ${sheetName}`, extra: { tabblad: sheetName },
-      });
+        ip, gebouw, locatie: `Rack ${sheetName}`, rack: sheetName, extra: { tabblad: sheetName, poorten: [] },
+      };
+      out.push(sw);
     }
 
     const take = (typeRow, locRow, portRow) => {
@@ -144,6 +146,8 @@ function parseSwitchSheet(rows, sheetName) {
         if (!t) continue;
         const loc = locRow[c] || null;
         const port = portRow[c] != null ? String(portRow[c]).replace(/\s+/g, ' ') : String(c);
+        // alle poortlabels bewaren voor de rackweergave
+        if (sw && sw.extra.poorten.length < 96) sw.extra.poorten.push({ poort: port, label: t, locatie: loc && loc !== '?' ? loc : null });
         let type = null, devName = null;
         if (/^ap[_\s]?\d+$/i.test(t)) { type = 'ap'; devName = t.toLowerCase().replace(/[_\s]/, ''); }
         else if (/^ap$/i.test(t)) { type = 'ap'; devName = `AP ${loc || name + ' p' + port}`; }
@@ -212,14 +216,16 @@ function autoPlace() {
 async function importWorkbook(buffer) {
   const devices = await parseWorkbook(buffer);
   const cols = ['type', 'name', 'merk', 'model', 'ip', 'mac', 'gebouw', 'locatie', 'functie', 'protocol', 'switch_name', 'switch_port'];
-  const ins = db.prepare(`INSERT INTO devices (source_key, ${cols.join(',')}, extra)
-    VALUES (@source_key, ${cols.map((c) => '@' + c).join(',')}, @extra)
+  // extra wordt samengevoegd (zodat bv. Modbus-registers en Synology-id's blijven), rack enkel ingevuld als het nog leeg is
+  const ins = db.prepare(`INSERT INTO devices (source_key, ${cols.join(',')}, rack, extra)
+    VALUES (@source_key, ${cols.map((c) => '@' + c).join(',')}, @rack, @extra)
     ON CONFLICT(source_key) DO UPDATE SET ${cols.map((c) => `${c}=excluded.${c}`).join(',')},
-      extra=excluded.extra, updated_at=datetime('now')`);
+      rack=COALESCE(devices.rack, excluded.rack),
+      extra=json_patch(COALESCE(devices.extra, '{}'), excluded.extra), updated_at=datetime('now')`);
   let n = 0;
   db.transaction(() => {
     for (const d of devices) {
-      const row = { source_key: d.source_key, extra: JSON.stringify(d.extra || {}) };
+      const row = { source_key: d.source_key, rack: d.rack || null, extra: JSON.stringify(d.extra || {}) };
       for (const c of cols) row[c] = d[c] ?? null;
       ins.run(row);
       n++;
