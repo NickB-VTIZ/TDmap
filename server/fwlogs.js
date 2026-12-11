@@ -18,16 +18,26 @@ function classify(action, text) {
   return null; // Allow e.d. niet bijhouden
 }
 
+// Positie-formaat van de activity-log (|value|value|…), zelfde volgorde als het key=value-formaat
+const POS = ['type', 'proto', 'srcIF', 'srcIP', 'srcPort', 'srcMAC', 'dstIP', 'dstPort', 'dstService', 'dstIF', 'rule', 'info', 'srcNAT', 'dstNAT', 'duration', 'count', 'receivedBytes', 'sentBytes'];
+const TYPES = /^(FWD|IFWD|LIN|LOUT|LB|PXY|MC|BC)$/;
+const INFO = { 4000: 'geblokkeerd (onbekend)', 4001: 'geen forwarding', 4002: 'geblokkeerd door regel', 4003: 'geen passende regel' };
+
 function parse(line) {
   const kv = {};
-  if (line.includes('|')) {
+  const pos = /\s([A-Za-z][\w-]*):\s+([A-Z]{2,5})\|(.*)$/.exec(line);
+  if (pos && TYPES.test(pos[2]) && !pos[3].includes('=')) {
+    const vals = [pos[2], ...pos[3].split('|')];
+    POS.forEach((k, i) => { if (vals[i] != null && vals[i] !== '') kv[k] = vals[i].trim(); });
+    if (/^\d+$/.test(kv.info || '')) kv.info = INFO[kv.info] || `code ${kv.info}`;
+  } else if (line.includes('|')) {
     for (const part of line.split('|')) {
       const m = /([A-Za-z][\w-]*)=(.*)$/.exec(part.trim());
       if (m) kv[m[1]] = m[2].trim();
     }
   } else for (const m of line.matchAll(/([A-Za-z][\w-]*)=([^\s|]+)/g)) kv[m[1]] = m[2];
   for (const k of ['srcIP', 'dstIP']) if (kv[k] && !/^\d{1,3}(\.\d{1,3}){3}$/.test(kv[k])) delete kv[k];
-  const action = (/\s([A-Za-z][\w-]*):\s*type=/.exec(line) || [])[1] || (/\b(Block|Deny|Drop|Detect|Alert|Remove|Fail)\b/i.exec(line) || [])[1] || null;
+  const action = (pos && TYPES.test(pos[2]) ? pos[1] : null) || (/\s([A-Za-z][\w-]*):\s*type=/.exec(line) || [])[1] || (/\b(Block|Deny|Drop|Detect|Alert|Remove|Fail)\b/i.exec(line) || [])[1] || null;
   const kind = classify(action, line);
   if (!kind) return null;
   let src = kv.srcIP, dst = kv.dstIP;
