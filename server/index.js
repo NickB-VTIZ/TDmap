@@ -9,7 +9,7 @@ const settings = require('./settings');
 const audit = require('./audit');
 const { auth, users } = require('./routes/auth');
 const integrations = require('./integrations');
-const { importWorkbook, roomIndex } = require('./importer');
+const { importWorkbook, roomIndex, importApList } = require('./importer');
 const traffic = require('./traffic');
 
 const app = express();
@@ -111,6 +111,14 @@ app.post('/api/import', sec.requireUser, sec.requireAdmin, upload.single('file')
   audit.log(req, 'excel_import', req.file.originalname, `${r.imported} toestellen, ${r.autoPlaced} geplaatst`);
   res.json(r);
 }));
+
+app.post('/api/import/ap-list', sec.requireUser, sec.requireAdmin, upload.single('file'), (req, res) => {
+  const text = req.file ? req.file.buffer.toString('utf8') : String(req.body?.text || '');
+  if (!text.trim()) return res.status(400).json({ error: 'Geen lijst ontvangen' });
+  const r = importApList(text.slice(0, 500000));
+  audit.log(req, 'ap_list_import', null, `${r.rows} regels, ${r.updated} bijgewerkt, ${r.created} nieuw, ${r.autoPlaced} geplaatst`);
+  res.json(r);
+});
 
 // ---------- live gegevens via koppelingen ----------
 app.get('/api/devices/:id/snapshot', sec.requireUser, sec.requireCameras, wrap(async (req, res) => {

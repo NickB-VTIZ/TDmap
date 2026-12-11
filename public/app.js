@@ -680,6 +680,18 @@
       <p class="desc">Lees <code>NetwerkVTIZ.xlsx</code> (opnieuw) in. Gegevens uit Excel worden bijgewerkt; posities, racks, bevestigingen, notities en Modbus-registers blijven behouden. De kolommen met gebruikersnamen en wachtwoorden worden nooit gelezen.</p>
       <div class="row"><button id="impBtn" class="primary">Bestand kiezen…</button><span class="result" id="impMsg"></span></div></div>`;
     $('impBtn').onclick = () => $('importFile').click();
+    $('tabBody').insertAdjacentHTML('beforeend', `<div class="card"><h3>AP-locaties</h3>
+      <p class="desc">Eén AP per regel: <code>naam;locatie;serienummer;opmerking</code> (puntkomma of tab). AP's worden herkend aan serienummer, naam of AP-nummer (ap52 = VTIKOBA_AP_52) en krijgen de officiële naam. Nog niet bevestigde plaatsen worden opnieuw bepaald.</p>
+      <textarea id="apList" class="code" rows="8" placeholder="VTIKOBA_AP_02;C109;CNPBKD53FD"></textarea>
+      <div class="row"><button id="apListBtn" class="primary">Inlezen</button><span class="result" id="apListMsg"></span></div></div>`);
+    $('apListBtn').onclick = async () => {
+      const m = $('apListMsg');
+      try {
+        const r = await api('POST', '/api/import/ap-list', { text: $('apList').value });
+        state.devices = await api('GET', '/api/devices'); renderAll();
+        m.className = 'result ok'; m.textContent = `${r.rows} regels: ${r.updated} bijgewerkt, ${r.created} nieuw, ${r.autoPlaced} automatisch geplaatst`;
+      } catch (err) { m.className = 'result err'; m.textContent = err.message; }
+    };
   }
   $('importFile').onchange = async (e) => {
     const file = e.target.files[0]; if (!file) return;

@@ -40,8 +40,28 @@ function roomIndex(floorId) {
 }
 
 // Probeert een locatie-tekst (bv. "F2", "B13", "E04", "Stookplaats D") aan een lokaal te koppelen.
+// Probeert meerdere lezingen van een locatie: "A10/A11" -> A10, "B102(garage)" -> B102, "F3 gang" -> F3
+function locCandidates(loc) {
+  const s = String(loc || '').replace(/\?+/g, '').trim();
+  const out = [s];
+  const noParen = s.replace(/\(.*?\)/g, '').trim();
+  out.push(noParen);
+  for (const part of noParen.split(/[\/,]/)) out.push(part.trim(), part.trim().split(/\s+/)[0]);
+  return [...new Set(out.filter(Boolean))];
+}
+
 function matchRoom(loc, gebouw, idx) {
   if (!loc) return null;
+  // "Sporthal D-blok" -> gebouw D
+  const blok = /\b([A-G])[\s-]?blok\b/i.exec(String(loc));
+  if (blok) gebouw = blok[1].toUpperCase();
+  // eerst alle lezingen als lokaalcode, pas daarna op lokaalnaam
+  for (const c of locCandidates(loc)) { const r = matchOne(c, gebouw, idx, false); if (r) return r; }
+  for (const c of locCandidates(loc)) { const r = matchOne(c, gebouw, idx, true); if (r) return r; }
+  return null;
+}
+
+function matchOne(loc, gebouw, idx, byName) {
   const n = norm(loc);
   if (idx.byCode.has(n)) return idx.byCode.get(n);
 
@@ -67,6 +87,7 @@ function matchRoom(loc, gebouw, idx) {
   }
 
   // lokaalnaam in de locatie (bv. "leerlingensecretariaat"), niet-generiek en uniek in het gebouw
+  if (!byName) return null;
   const c = idx.rooms.filter((r) => {
     const nn = norm(r.naam);
     return nn.length >= 8 && !GENERIEK.has(nn) && (!gebouw || r.gebouw === gebouw) && n.includes(nn);
@@ -235,4 +256,45 @@ async function importWorkbook(buffer) {
   return { imported: n, autoPlaced: placed };
 }
 
-module.exports = { importWorkbook, parseWorkbook, matchRoom, roomIndex };
+// AP-lijst (naam; locatie; serienummer; opmerking), bv. uit de papieren AP-lijst.
+// Koppelt aan bestaande AP's via serienummer, exacte naam of hetzelfde AP-nummer (ap52 = VTIKOBA_AP_52).
+function importApList(text) {
+  const apNr = (s) => { const m = /(?:^ap|_ap_)0*(\d+)$/i.exec(String(s || '').trim()); return m ? Number(m[1]) : null; };
+  const rows = String(text || '').split(/\r?\n/).map((l) => l.split(/[;\t]/).map((x) => x.trim())).filter((r) => r[0] && !/^ap\s*name|^naam/i.test(r[0]));
+  const aps = db.prepare(`SELECT * FROM devices WHERE type = 'ap'`).all();
+  let updated = 0, created = 0;
+  const reset = [];
+  const used = new Set();
+  db.transaction(() => {
+    for (const [name, locatie = '', serial = '', opmerking = ''] of rows) {
+      if (!/^[\w .\-]{2,60}$/.test(name)) continue;
+      const nr = apNr(name);
+      const gebouw = (/\b([A-G])[\s-]?blok\b/i.exec(locatie) || /^([A-G])/i.exec(locatie) || [])[1]?.toUpperCase() || null;
+      const nl = (s) => norm(String(s || '').replace(/\(.*?\)/g, '')).replace(/([a-z])0+(\d)/, '$1$2');
+      const free = (a) => !used.has(a.id);
+      const byNr = nr != null ? aps.filter((a) => free(a) && apNr(a.name) === nr) : [];
+      let d = (serial && aps.find((a) => a.serial && a.serial.toUpperCase() === serial.toUpperCase()))
+        || aps.find((a) => free(a) && norm(a.name) === norm(name))
+        || byNr.find((a) => a.gebouw === gebouw) || byNr[0]
+        // generieke AP uit Excel ("AP B13") op dezelfde locatie
+        || (locatie && aps.find((a) => free(a) && /^ap\s/i.test(a.name) && a.locatie && nl(a.locatie) === nl(locatie)));
+      if (d) used.add(d.id);
+      if (d) {
+        db.prepare(`UPDATE devices SET name = ?, serial = COALESCE(?, serial), locatie = COALESCE(?, locatie), gebouw = COALESCE(?, gebouw),
+          notes = COALESCE(?, notes), updated_at = datetime('now') WHERE id = ?`)
+          .run(name, serial || null, locatie || null, gebouw, opmerking || null, d.id);
+        if (d.auto_placed && locatie && d.locatie !== locatie) reset.push(d.id); // onbevestigde plaats opnieuw bepalen
+        updated++;
+      } else {
+        const info = db.prepare(`INSERT INTO devices (source_key, type, name, serial, locatie, gebouw, notes, merk) VALUES (?, 'ap', ?, ?, ?, ?, ?, 'Aruba')`)
+          .run(serial ? `aruba:${serial}` : `aplist:${norm(name)}`, name, serial || null, locatie || null, gebouw, opmerking || null);
+        aps.push({ id: info.lastInsertRowid, name, serial });
+        created++;
+      }
+    }
+    for (const id of reset) db.prepare('UPDATE devices SET x = NULL, y = NULL, floor_id = NULL, room_code = NULL, auto_placed = 0 WHERE id = ?').run(id);
+  })();
+  return { rows: rows.length, updated, created, autoPlaced: autoPlace() };
+}
+
+module.exports = { importWorkbook, parseWorkbook, matchRoom, roomIndex, importApList };
