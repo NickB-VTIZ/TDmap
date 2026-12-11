@@ -86,7 +86,8 @@ function record(r, now) {
   }
   if (!bytes) return;
   const arr = buckets.get(client) || [];
-  arr.push({ t: now, bytes, app: r[IE.appName] || r.app || null });
+  const remote = client === src ? dst : src;
+  arr.push({ t: now, bytes, app: r[IE.appName] || r.app || null, remote, port: client === src ? r[IE.dstPort] : r[IE.srcPort] });
   buckets.set(client, arr);
 }
 
@@ -140,4 +141,18 @@ function ensure({ enabled, port, allowFrom, littleEndian }) {
   sock.bind(Number(port) || 4739, () => { stats.error = null; console.log(`[ipfix] luistert op UDP ${port}${allowFrom ? ` (enkel van ${allowFrom})` : ''}`); });
 }
 
-module.exports = { ensure, rates, stats, _onMessage: onMessage };
+// Bestemmingen van één client in het venster (meeste bytes eerst)
+function destinations(ip, windowSec = 300) {
+  const from = Date.now() - windowSec * 1000;
+  const m = new Map();
+  for (const x of (buckets.get(ip) || [])) {
+    if (x.t < from) continue;
+    const k = `${x.remote}|${x.port}`;
+    const e = m.get(k) || { remote: x.remote, port: x.port, app: x.app, bytes: 0 };
+    e.bytes += x.bytes; if (x.app) e.app = x.app;
+    m.set(k, e);
+  }
+  return [...m.values()].sort((a, b) => b.bytes - a.bytes).slice(0, 25);
+}
+
+module.exports = { destinations, ensure, rates, stats, _onMessage: onMessage };

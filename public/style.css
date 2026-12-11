@@ -231,3 +231,20 @@ ul.links li:hover { background: #f3f6fa; }
 .pp-edit input { font-size: 12px; padding: 4px 6px; }
 .row-btn { display: flex; width: 100%; gap: 8px; align-items: center; text-align: left; padding: 8px 10px; border: 1px solid #e3e8ee; border-radius: 8px; background: #fff; margin-bottom: 6px; cursor: pointer; font: inherit; }
 .row-btn:hover { background: #f3f6fa; border-color: var(--accent); }
+
+/* netwerken */
+.sw.net1 { background: var(--accent); }
+.sw.net2 { background: #00a3a3; }
+.dev.net2 .core { box-shadow: 0 0 0 3px #fff, 0 0 0 5px #00a3a3; }
+/* clients van een AP */
+.clist { display: grid; gap: 2px; max-height: 420px; overflow: auto; }
+.crow { display: flex; gap: 8px; align-items: center; padding: 7px 8px; border-radius: 8px; cursor: pointer; border: 1px solid transparent; }
+.crow:hover { background: #f3f6fa; border-color: #e3e8ee; }
+.cmain { display: grid; min-width: 0; flex: 1; }
+.cmain b, .cmain span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cside { display: flex; gap: 6px; align-items: center; font-size: 12px; }
+.bbadge { background: #fdecea; color: #c62828; border-radius: 10px; padding: 1px 7px; font-weight: 700; font-size: 11px; }
+.cdetail { background: #f7f9fc; border: 1px solid #e3e8ee; border-radius: 8px; padding: 8px 10px; margin: 2px 0 6px; }
+.cdetail h4 { margin: 8px 0 4px; font-size: 12px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); }
+.cdetail table.mini td { word-break: break-all; }
+tr.k-threat td, tr.k-malware td { color: #c62828; }

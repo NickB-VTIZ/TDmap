@@ -5,6 +5,9 @@ const dgram = require('dgram');
 let sock = null, cfgKey = '';
 const events = []; // ringbuffer, nieuwste achteraan
 const MAX = 5000;
+// Toegelaten verbindingen per client (enkel in geheugen, max. 40 per client, 30 min)
+const conns = new Map(); // ip -> [{ t, remote, port, service, rule, bytes }]
+const CONN_MAX = 40, CONN_TTL = 30 * 60e3;
 const stats = { packets: 0, parsed: 0, rejected: 0, lastPacket: null, lastSender: null, error: null };
 
 const isPrivate = (ip) => /^(10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)/.test(ip || '');
@@ -15,7 +18,8 @@ function classify(action, text) {
   if (/virus|malware|\batd\b|ransom|trojan/.test(t)) return 'malware';
   if (/\bips\b|threat|attack|exploit|intrusion|botnet|c&c|\bc2\b/.test(t)) return 'threat';
   if (/^(block|deny|drop|remove|fail)/i.test(action || '')) return 'blocked';
-  return null; // Allow e.d. niet bijhouden
+  if (/^(allow|accept|pass)/i.test(action || '')) return 'allowed';
+  return null;
 }
 
 // Positie-formaat van de activity-log (|value|value|…), zelfde volgorde als het key=value-formaat
@@ -49,6 +53,7 @@ function parse(line) {
     t: Date.now(), kind, action, client, remote: client === src ? dst : src,
     port: kv.dstPort || null, service: kv.dstService || kv.proto || null, rule: kv.rule || null,
     info: (kv.info || kv.reason || '').slice(0, 120) || null,
+    bytes: (Number(kv.receivedBytes) || 0) + (Number(kv.sentBytes) || 0) || null,
   };
 }
 
@@ -60,6 +65,15 @@ function onMessage(buf, rinfo, allowFrom) {
     const e = parse(line);
     if (!e) continue;
     stats.parsed++;
+    if (e.kind === 'allowed') {
+      if (isPrivate(e.remote)) continue; // enkel verkeer naar internet
+      const arr = conns.get(e.client) || [];
+      arr.push({ t: e.t, remote: e.remote, port: e.port, service: e.service, rule: e.rule, bytes: e.bytes });
+      if (arr.length > CONN_MAX) arr.splice(0, arr.length - CONN_MAX);
+      conns.set(e.client, arr);
+      if (conns.size > 20000) for (const [ip, a] of conns) if (Date.now() - a[a.length - 1].t > CONN_TTL) conns.delete(ip);
+      continue;
+    }
     events.push(e);
     if (events.length > MAX) events.splice(0, events.length - MAX);
   }
@@ -90,4 +104,13 @@ function summary(minutes = 15) {
   return { perClient, recent };
 }
 
-module.exports = { ensure, summary, stats, _onMessage: onMessage, _parse: parse };
+// Laatste verbindingen en blokkeringen van één client
+function forClient(ip) {
+  const from = Date.now() - CONN_TTL;
+  return {
+    connections: (conns.get(ip) || []).filter((c) => c.t >= from).slice().reverse(),
+    blocks: events.filter((e) => e.client === ip).slice(-30).reverse(),
+  };
+}
+
+module.exports = { forClient, ensure, summary, stats, _onMessage: onMessage, _parse: parse };

@@ -8,11 +8,30 @@ let state = { updated: null, total_bps: 0, unmapped_bps: 0, sessions: 0, devices
 
 const isPrivate = (ip) => /^(10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.|127\.|169\.254\.|fc|fd|fe80|::1)/i.test(String(ip || ''));
 
-function setClients(list) {
+function setClients(list, bron = null) {
   const now = Date.now();
-  for (const c of list) if (c.ip) clients.set(c.ip, { ...c, updated: now });
-  for (const [ip, c] of clients) if (now - c.updated > 30 * 60e3) clients.delete(ip); // oud
+  const seen = new Set();
+  for (const c of list) if (c.ip) { clients.set(c.ip, { ...c, bron: c.bron || bron, updated: now }); seen.add(c.ip); }
+  for (const [ip, c] of clients) {
+    if (bron && c.bron === bron && !seen.has(ip)) clients.delete(ip); // niet meer verbonden volgens dezelfde bron
+    else if (now - c.updated > 30 * 60e3) clients.delete(ip); // oud
+  }
 }
+
+// TDmap-id van het toestel (AP/switch) waar een client op hangt
+function clientDevice(c, bySerial) {
+  if (!c) return null;
+  if (c.device_id) return c.device_id;
+  return (c.serial && bySerial.get(String(c.serial).toLowerCase())) || null;
+}
+const serialMap = () => new Map(db.prepare(`SELECT id, serial FROM devices WHERE serial IS NOT NULL`).all().map((d) => [String(d.serial).toLowerCase(), d.id]));
+
+// Clients van één toestel
+function clientsOf(id) {
+  const bySerial = serialMap();
+  return [...clients.values()].filter((c) => clientDevice(c, bySerial) === id);
+}
+function clientByIp(ip) { return clients.get(ip) || null; }
 
 // sessions: [{ id, src, dst, bytes?, bps?, app? }]
 function ingest(sessions) {
@@ -49,7 +68,7 @@ function ingestPerIp(perIp, sessionCount = 0) {
   for (const [ip, e] of perIp) {
     total += e.bps;
     const c = clients.get(ip);
-    const devId = (c?.serial && bySerial.get(String(c.serial).toLowerCase())) || byIp.get(ip) || null;
+    const devId = clientDevice(c, bySerial) || byIp.get(ip) || null;
     const apps = [...e.apps.entries()].sort((a, b) => b[1] - a[1]).slice(0, 3).map(([a]) => a);
     const entry = { ip, name: c?.name || null, mac: c?.mac || null, port: c?.port || null, bps: Math.round(e.bps), apps, device_id: devId };
     top.push(entry);
@@ -68,6 +87,7 @@ function ingestPerIp(perIp, sessionCount = 0) {
 // Bij welk toestel (AP/switch) hoort een client-IP? Via de Aruba-clientlijst, anders een toestel met dat IP.
 function deviceForIp(ip) {
   const c = clients.get(ip);
+  if (c?.device_id) return { id: c.device_id, client: c };
   if (c?.serial) { const d = db.prepare('SELECT id FROM devices WHERE lower(serial) = lower(?)').get(c.serial); if (d) return { id: d.id, client: c }; }
   const d = db.prepare('SELECT id FROM devices WHERE ip = ?').get(ip);
   return d ? { id: d.id, client: c || null } : { id: null, client: c || null };
@@ -77,10 +97,10 @@ function setError(msg) { state = { ...state, error: msg }; }
 
 // Aantal verbonden clients per toestel (AP of switch), uit de clientlijst van Aruba
 function clientCounts() {
-  const bySerial = new Map(db.prepare(`SELECT id, serial FROM devices WHERE serial IS NOT NULL`).all().map((d) => [String(d.serial).toLowerCase(), d.id]));
+  const bySerial = serialMap();
   const out = {};
   for (const c of clients.values()) {
-    const id = c.serial && bySerial.get(String(c.serial).toLowerCase());
+    const id = clientDevice(c, bySerial);
     if (id) out[id] = (out[id] || 0) + 1;
   }
   return { per_device: out, total: clients.size };
@@ -95,4 +115,4 @@ function view(isAdmin) {
     clients_per_device: cc.per_device, clients_total: cc.total };
 }
 
-module.exports = { setClients, ingest, ingestPerIp, view, setError, isPrivate, deviceForIp };
+module.exports = { clientsOf, clientByIp, setClients, ingest, ingestPerIp, view, setError, isPrivate, deviceForIp };

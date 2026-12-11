@@ -36,7 +36,7 @@
   const state = {
     me: null, floors: [], floor: null, devices: [], markers: new Map(), layers: {},
     visible: new Set(Object.keys(TYPES)), statusFilter: new Set(Object.keys(STATUS)),
-    editing: false, selected: null, traffic: { devices: {}, top: [] }, fw: { devices: {} }, showTraffic: true, showClients: true, showLabels: false, showLinks: true, links: [], vlanRoles: new Map(), rank: new Map(),
+    editing: false, selected: null, traffic: { devices: {}, top: [] }, fw: { devices: {} }, showTraffic: true, showClients: true, showLabels: false, showLinks: true, links: [], hiddenNets: new Set(), clientsFor: null, openClient: null, vlanRoles: new Map(), rank: new Map(),
   };
   const $ = (id) => document.getElementById(id);
   const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -219,7 +219,7 @@
   function markerIcon(d) {
     const tr = state.showTraffic ? state.traffic.devices?.[d.id] : null;
     const bps = tr?.bps || 0;
-    const cls = ['dev', d.auto_placed ? 'auto' : '', state.selected === d.id ? 'sel' : '', d.status === 'offline' ? 'offline' : ''].join(' ');
+    const cls = ['dev', d.extra?.netwerk ? 'net2' : '', d.auto_placed ? 'auto' : '', state.selected === d.id ? 'sel' : '', d.status === 'offline' ? 'offline' : ''].join(' ');
     const rank = state.rank.get(d.id);
     const rate = rank && bps >= 1e5 ? `<span class="rate" style="--c:${rateColor(bps)}"><b>#${rank}</b>${fmtRate(bps)}</span>` : '';
     const lbl = state.showLabels ? `<span class="lbl">${esc(d.name)}</span>` : '';
@@ -313,7 +313,7 @@
     for (const l of state.links) {
       const a = byId(l.from), b = byId(l.to);
       if (!a || !b || a.x == null || b.x == null || a.floor_id !== state.floor.id || b.floor_id !== state.floor.id) continue;
-      if (!state.visible.has(a.type) || !state.visible.has(b.type)) continue;
+      if (!state.visible.has(a.type) || !state.visible.has(b.type) || state.hiddenNets.has(netOf(a)) || state.hiddenNets.has(netOf(b))) continue;
       const hit = sel && (sel === a.id || sel === b.id);
       const role = l.kind === 'uplink' ? 'uplink' : typeRole(l.kind);
       const color = (ROLES[role] || ROLES.overig).color;
@@ -328,6 +328,64 @@
     return state.links.filter((l) => l.from === id || l.to === id).map((l) => ({ ...l, other: byId(l.from === id ? l.to : l.from) })).filter((l) => l.other);
   }
 
+
+  // ---------- netwerken (schoolnetwerk / IoT via UniFi) ----------
+  const netOf = (d) => d.extra?.netwerk || 'Schoolnetwerk';
+  function renderNets() {
+    const counts = {};
+    for (const d of state.devices) counts[netOf(d)] = (counts[netOf(d)] || 0) + 1;
+    const nets = Object.keys(counts);
+    $('netSection').classList.toggle('hidden', nets.length < 2);
+    $('nets').innerHTML = nets.map((n) => `<button class="chip ${state.hiddenNets.has(n) ? '' : 'on'}" data-n="${esc(n)}"><span class="sw ${n === 'Schoolnetwerk' ? 'net1' : 'net2'}"></span>${esc(n)} <span class="n">${counts[n]}</span></button>`).join('');
+    $('nets').querySelectorAll('[data-n]').forEach((b) => { b.onclick = () => { const n = b.dataset.n; if (state.hiddenNets.has(n)) state.hiddenNets.delete(n); else state.hiddenNets.add(n); renderAll(); }; });
+  }
+
+  // ---------- clients van een AP ----------
+  const fmtBytes = (b) => (b >= 1e9 ? (b / 1e9).toFixed(1) + ' GB' : b >= 1e6 ? (b / 1e6).toFixed(1) + ' MB' : b >= 1e3 ? Math.round(b / 1e3) + ' kB' : (b || 0) + ' B');
+  const ago = (t) => { const s = Math.max(0, Math.round((Date.now() - t) / 1000)); return s < 60 ? `${s}s` : s < 3600 ? `${Math.round(s / 60)} min` : `${Math.round(s / 3600)} u`; };
+  async function loadClients(d) {
+    state.clientsFor = d.id; state.openClient = null;
+    try {
+      const r = await api('GET', `/api/devices/${d.id}/clients`);
+      if (state.selected !== d.id || !$('clientsWrap')) return;
+      if (!r.clients) { $('clientsWrap').innerHTML = `<h2 class="sub">Clients</h2><p class="muted">${r.count} verbonden. Details zijn enkel zichtbaar voor beheerders.</p>`; return; }
+      $('clientsWrap').innerHTML = `<h2 class="sub">Clients <span class="count">${r.count}</span></h2>
+        ${r.clients.length ? `<div class="clist">${r.clients.map((c) => `<div class="crow" data-ip="${esc(c.ip)}">
+          <div class="cmain"><b>${esc(c.name || c.ip)}</b><span class="muted small">${esc([c.name ? c.ip : null, c.ssid, c.vlan && 'VLAN ' + c.vlan, c.signaal != null && c.signaal + ' dB', c.os || c.fabrikant].filter(Boolean).join(' · '))}</span></div>
+          <div class="cside">${c.bps ? `<span style="color:${rateColor(c.bps)};font-weight:700">${fmtRate(c.bps)}</span>` : ''}${c.blocks ? `<span class="bbadge" title="geblokkeerd laatste 15 min">${c.blocks} ⛔</span>` : ''}</div>
+          </div><div class="cdetail hidden" data-for="${esc(c.ip)}"></div>`).join('')}</div>
+          <p class="muted small">Klik een client voor zijn verkeer en blokkeringen. Opvragen wordt gelogd.</p>` : '<p class="muted small">Geen clients bekend (synchroniseer Aruba/UniFi).</p>'}`;
+      bindClients(d);
+    } catch (e) { if ($('clientsWrap')) $('clientsWrap').innerHTML = `<p class="error small">${esc(e.message)}</p>`; }
+  }
+  function bindClients() {
+    $('clientsWrap')?.querySelectorAll('.crow').forEach((row) => { row.onclick = () => openClient(row.dataset.ip); });
+  }
+  async function openClient(ip) {
+    const box = $('clientsWrap').querySelector(`.cdetail[data-for="${CSS.escape(ip)}"]`);
+    if (!box) return;
+    if (!box.classList.contains('hidden')) { box.classList.add('hidden'); state.openClient = null; return; }
+    $('clientsWrap').querySelectorAll('.cdetail').forEach((x) => x.classList.add('hidden'));
+    box.classList.remove('hidden'); state.openClient = ip;
+    box.innerHTML = '<p class="muted small">Ophalen…</p>';
+    try {
+      const r = await api('GET', `/api/clients/${encodeURIComponent(ip)}`);
+      const dest = (x) => `<span title="${esc(x.remote)}">${esc(x.host || x.remote)}</span>`;
+      const svc = (x) => esc([x.service, x.port && ':' + x.port].filter(Boolean).join(' ').replace(' :', ':'));
+      box.innerHTML = `
+        ${r.client.mac ? `<p class="muted small">MAC ${esc(r.client.mac)}${r.client.bron ? ' · via ' + esc(r.client.bron) : ''}</p>` : ''}
+        <h4>Nu actief ${r.bps ? `<span style="color:${rateColor(r.bps)}">${fmtRate(r.bps)}</span>` : ''}</h4>
+        ${r.destinations.length ? `<table class="mini"><tr><th>Bestemming</th><th>Poort</th><th>Data</th></tr>${r.destinations.map((x) => `<tr><td>${dest(x)}${x.app ? ` <span class="muted small">${esc(x.app)}</span>` : ''}</td><td>${esc(x.port ?? '')}</td><td>${fmtBytes(x.bytes)}</td></tr>`).join('')}</table>`
+          : `<p class="muted small">${r.ipfix ? 'Geen internetverkeer in de laatste minuten.' : 'Geen IPFIX van de Barracuda ontvangen (nodig voor verkeer per bestemming).'}</p>`}
+        <h4>Laatste verbindingen</h4>
+        ${r.connections.length ? `<table class="mini"><tr><th></th><th>Bestemming</th><th>Dienst</th><th>Regel</th></tr>${r.connections.slice(0, 20).map((x) => `<tr><td class="muted small">${ago(x.t)}</td><td>${dest(x)}</td><td>${svc(x)}</td><td class="small">${esc(x.rule || '')}</td></tr>`).join('')}</table>`
+          : `<p class="muted small">${r.syslog ? 'Geen toegelaten verbindingen gelogd (laatste 30 min).' : 'Geen syslog van de Barracuda ontvangen.'}</p>`}
+        <h4>Laatste blokkeringen</h4>
+        ${r.blocks.length ? `<table class="mini"><tr><th></th><th>Bestemming</th><th>Dienst</th><th>Reden</th></tr>${r.blocks.slice(0, 20).map((x) => `<tr class="k-${esc(x.kind)}"><td class="muted small">${ago(x.t)}</td><td>${dest(x)}</td><td>${svc(x)}</td><td class="small">${esc([x.kind === 'blocked' ? null : x.kind, x.rule, x.info].filter(Boolean).join(' · '))}</td></tr>`).join('')}</table>`
+          : '<p class="muted small">Geen blokkeringen.</p>'}`;
+    } catch (e) { box.innerHTML = `<p class="error small">${esc(e.message)}</p>`; }
+  }
+
   function renderAll() {
     renderHeat();
     renderLinks();
@@ -336,6 +394,7 @@
     for (const d of state.devices) {
       if (d.x == null || d.floor_id !== state.floor.id) continue;
       if (!state.statusFilter.has(d.status in STATUS ? d.status : 'unknown')) continue;
+      if (state.hiddenNets.has(netOf(d))) continue;
       const m = L.marker(toLL(d.x, d.y), { icon: markerIcon(d), draggable: state.editing, riseOnHover: true, title: d.name });
       m.bindTooltip(`${esc(d.name)} · ${esc(STATUS[d.status] || 'Onbekend')}`, { direction: 'top', offset: [0, -16] });
       m.on('click', (e) => { L.DomEvent.stop(e); select(d.id); });
@@ -346,7 +405,7 @@
     for (const t of Object.keys(TYPES)) {
       if (state.visible.has(t)) map.addLayer(state.layers[t]); else map.removeLayer(state.layers[t]);
     }
-    renderLayers(); renderStatus(); renderUnplaced();
+    renderLayers(); renderStatus(); renderUnplaced(); renderNets();
   }
 
   function renderLayers() {
@@ -484,12 +543,14 @@
     const isSynoCam = d.type === 'camera' && d.extra?.syno_id;
     const link = d.ip && ['shelly', 'loxone', 'sma', 'switch'].includes(d.type) ? `<a href="http://${esc(d.ip)}" target="_blank" rel="noopener noreferrer" style="color:var(--accent)">Webinterface openen</a>` : '';
     const prev = keepExtras ? { snap: $('snapWrap')?.innerHTML, ports: $('portsWrap')?.innerHTML } : {};
+    const keepClients = keepExtras && state.clientsFor === d.id ? $('clientsWrap')?.innerHTML : null;
     $('detailBody').innerHTML = `
       <h3>${badge(d.type)}${esc(d.name)}</h3>
       <div class="muted small">${esc((TYPES[d.type] || TYPES.overig).one)}${d.room_code ? ' · lokaal ' + esc(d.room_code) : (d.x != null ? '' : ' · nog niet geplaatst')}${d.floor_id ? ' · ' + esc(floorName(d.floor_id)) : ''}</div>
       <div class="row"><span class="pill">${stDot(d.status)}${esc(STATUS[d.status] || 'Onbekend')}${d.status_detail ? ' · ' + esc(d.status_detail) : ''}</span>
         ${d.status_source ? `<span class="muted small">via ${esc(d.status_source)}${d.last_seen ? ', gezien ' + esc(fmtTime(d.last_seen)) : ''}</span>` : ''}</div>
       ${['ap', 'switch'].includes(d.type) ? `<div id="liveWrap">${liveBlock(d)}</div>` : ''}
+      ${d.type === 'ap' ? `<div id="clientsWrap">${keepClients || '<p class="muted small">Clients laden…</p>'}</div>` : ''}
       ${d.auto_placed ? `<div class="note">Automatisch geplaatst op basis van de locatie in Excel. Klopt de plek?${isAdmin() ? ' Bevestig of versleep in Bewerken.' : ''}</div>` : ''}
       <dl>${rows}${extra}</dl>
       ${linksOf(d.id).length ? `<h2 class="sub">Verbonden met</h2><ul class="links">${linksOf(d.id).map((l) => `<li data-dev="${l.other.id}">${stDot(l.other.status)}<span class="rdot" style="background:${(ROLES[l.kind === 'uplink' ? 'uplink' : typeRole(l.other.type)] || ROLES.overig).color}"></span>${esc(l.other.name)}${l.port ? ` <span class="muted small">poort ${esc(l.port)}</span>` : ''}${l.via.includes('live') ? '' : ' <span class="muted small">(Excel)</span>'}</li>`).join('')}</ul>` : ''}
@@ -509,6 +570,7 @@
       </div>` : ''}`;
     $('detail').classList.remove('hidden');
     $('detailBody').querySelectorAll('ul.links [data-dev]').forEach((c) => { c.onclick = () => select(Number(c.dataset.dev)); });
+    if (d.type === 'ap') { if (keepClients) bindClients(d); else loadClients(d); }
     if ($('aSnap')) $('aSnap').onclick = async () => {
       $('snapWrap').innerHTML = '<p class="muted small">Beeld ophalen…</p>';
       try {

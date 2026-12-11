@@ -90,6 +90,24 @@ Aanpassen of uitbreiden: elke koppeling is één bestand in `server/integrations
 - **Poortkleuren** volgen de legende van de netwerk-Excel: rood = AP, paars = camera, blauw = uplink/switch, groen = gebouwbeheer, oranje = ongekend. De rol komt uit het aangesloten toestel, de LLDP-buur (Aruba) of het Excel-label. Poorten zonder die info krijgen de kleur van hun VLAN. TDmap leert die koppeling zelf, of je legt ze vast in *Instellingen › Algemeen › VLAN-kleuren* (bv. `10=ap, 20=camera, 30=gebouw`).
 - **Verbindingen** op de kaart: lijn van switch naar toestel. Doorlopend = live (Aruba LLDP), gestreept = volgens de Excel. Klik een toestel aan om enkel zijn verbindingen te tonen.
 
+## UniFi (IoT-netwerk)
+
+Instellingen › Koppelingen › *UniFi (IoT-netwerk)*. Werkt met de officiële Integration API van UniFi Network 9 of nieuwer.
+1. In UniFi Network: *Instellingen › Control Plane › Integrations* → API-sleutel maken.
+2. Adres van de console invullen (bv. `https://10.20.0.1`), sleutel plakken, *Certificaat controleren* uit voor een zelfondertekend certificaat.
+3. Zonder rechtstreekse verbinding kan het ook via de cloud: adres `https://api.ui.com` en de Host-ID van de console.
+
+UniFi-toestellen krijgen een turquoise rand op de kaart. Met de chips onder *Netwerk* toon of verberg je het IoT-netwerk.
+
+## Clients per AP
+
+Klik een AP: de verbonden clients (Aruba en UniFi) met SSID, VLAN, signaal en huidig verkeer. Beheerders klikken een client open voor:
+- **Nu actief**: bestemmingen met de meeste data (IPFIX van de Barracuda),
+- **Laatste verbindingen**: toegelaten verbindingen uit de syslog (Allow-regels in de logstroom),
+- **Laatste blokkeringen**.
+
+Alles blijft in het geheugen (max. 30 min), niets wordt bewaard. Kijkers zien enkel het aantal clients. Elk opvragen van een client komt in het audit log.
+
 ## Barracuda instellen
 
 Alles in de **boxconfiguratie van de firewall in de Control Center**, telkens afsluiten met *Send Changes* en *Activate*.

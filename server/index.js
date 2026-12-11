@@ -143,6 +143,20 @@ app.get('/api/devices/:id/ports', sec.requireUser, wrap(async (req, res) => {
   res.json(ports);
 }));
 
+// Clients van een AP/switch: kijkers enkel het aantal, beheerders de lijst
+app.get('/api/devices/:id/clients', sec.requireUser, (req, res) => {
+  const list = require('./clients').forDevice(Number(req.params.id));
+  if (req.user.role !== 'admin') return res.json({ count: list.length });
+  res.json({ count: list.length, clients: list });
+});
+// Details van één client (verbindingen, bestemmingen, blokkeringen): enkel beheerders, gelogd
+app.get('/api/clients/:ip', sec.requireUser, sec.requireAdmin, wrap(async (req, res) => {
+  const ip = String(req.params.ip);
+  if (!/^\d{1,3}(\.\d{1,3}){3}$/.test(ip)) return res.status(400).json({ error: 'Ongeldig IP-adres' });
+  audit.log(req, 'client_bekeken', ip);
+  res.json(await require('./clients').detail(ip));
+}));
+
 app.get('/api/traffic', sec.requireUser, (req, res) => res.json(traffic.view(req.user.role === 'admin')));
 
 // Firewall: WAN/CPU (SNMP) en beveiligingsmeldingen per toestel (syslog). Details per client enkel voor beheerders.

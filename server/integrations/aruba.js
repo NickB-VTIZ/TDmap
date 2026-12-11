@@ -167,7 +167,10 @@ async function syncNew(cfg) {
       serial: pick(c, 'connectedDeviceSerial', 'associatedDeviceSerial', 'connectedDeviceSerialNumber', 'apSerial', 'switchSerial', 'deviceSerial')
         || c.connectedDevice?.serialNumber || c.associatedDevice?.serialNumber || null,
       port: pick(c, 'connectedPort', 'interfaceName', 'port', 'portNumber'),
-    })));
+      type: pick(c, 'type', 'clientConnectionType', 'connectionType'), ssid: pick(c, 'wlanName', 'ssid', 'network', 'networkName'),
+      vlan: pick(c, 'vlanId', 'vlan'), signaal: pick(c, 'signalStrength', 'rssi', 'snr', 'signalDb'), os: pick(c, 'osType', 'os', 'deviceType', 'clientCategory'),
+      fabrikant: pick(c, 'manufacturer', 'vendor'), sinds: pick(c, 'connectedSince', 'connectedAt', 'lastSeenAt'), bron: 'aruba',
+    })), 'aruba');
     nClients = cl.length;
   } catch (e) { console.warn('[aruba] clients:', e.message); }
   return `${aps.length} AP's, ${sws.length} switches en ${nClients} clients bijgewerkt, ${created} nieuw.`;
