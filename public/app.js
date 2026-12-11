@@ -36,7 +36,7 @@
   const state = {
     me: null, floors: [], floor: null, devices: [], markers: new Map(), layers: {},
     visible: new Set(Object.keys(TYPES)), statusFilter: new Set(Object.keys(STATUS)),
-    editing: false, selected: null, traffic: { devices: {}, top: [] }, showTraffic: true, showLabels: false,
+    editing: false, selected: null, traffic: { devices: {}, top: [] }, fw: { devices: {} }, showTraffic: true, showLabels: false,
   };
   const $ = (id) => document.getElementById(id);
   const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -72,6 +72,8 @@
     refreshTraffic();
     setInterval(refreshDevices, 30e3);
     setInterval(refreshTraffic, 5e3);
+    refreshFirewall();
+    setInterval(refreshFirewall, 10e3);
   }
 
   $('setupForm').addEventListener('submit', async (e) => {
@@ -122,6 +124,38 @@
     const sel = state.devices.find((x) => x.id === state.selected);
     if (sel && ['ap', 'switch'].includes(sel.type) && $('liveWrap')) $('liveWrap').innerHTML = liveBlock(sel);
   }
+
+  async function refreshFirewall() {
+    if (document.hidden) return;
+    try { state.fw = await api('GET', '/api/firewall'); } catch { return; }
+    const f = state.fw;
+    $('kpiWanBox').classList.toggle('hidden', !f.wan);
+    if (f.wan) $('kpiWan').textContent = `${fmtRate(f.wan.in_bps)} / ${fmtRate(f.wan.out_bps)}`;
+    $('kpiSecBox').classList.toggle('hidden', !f.syslog);
+    $('kpiSec').textContent = f.threats;
+    $('kpiSec').style.color = f.threats ? 'var(--bad)' : 'var(--ok)';
+    $('kpiSecBox').title = `Laatste 15 min: ${f.threats} dreigingen, ${f.blocked} geblokkeerde verbindingen`;
+    for (const [id, m] of state.markers) { const d = state.devices.find((x) => x.id === id); if (d) m.setIcon(markerIcon(d)); }
+    const sel = state.devices.find((x) => x.id === state.selected);
+    if (sel && $('secWrap')) $('secWrap').innerHTML = secBlock(sel);
+  }
+  const KIND = { blocked: 'Geblokkeerd', threat: 'Dreiging', malware: 'Malware' };
+  const evRow = (e) => `<div class="evt"><span class="k k-${esc(e.kind)}">${KIND[e.kind] || esc(e.kind)}</span><span>${esc(e.client)} → ${esc(e.remote || '')}${e.port ? ':' + esc(e.port) : ''}<span class="sub"> ${esc([e.service, e.rule, e.info].filter(Boolean).join(' · '))}</span></span><span class="sub">${new Date(e.t).toLocaleTimeString('nl-BE')}</span></div>`;
+  function secBlock(d) {
+    const s = state.fw.devices?.[d.id];
+    if (!state.fw.syslog) return '';
+    if (!s) return '<p class="muted small">Geen geblokkeerde verbindingen of dreigingen in de laatste 15 minuten.</p>';
+    const list = (state.fw.recent || []).filter((e) => e.device_id === d.id).slice(0, 8);
+    return `<h2 class="sub">Beveiliging, laatste 15 min</h2><div class="row"><span class="pill">${s.threat + s.malware} dreigingen</span><span class="pill">${s.blocked} geblokkeerd</span></div>${list.map(evRow).join('')}`;
+  }
+  $('kpiSecBox').onclick = $('kpiWanBox').onclick = () => {
+    const f = state.fw;
+    openModal(`<h2>Firewall</h2>
+      ${f.wan ? `<div class="bigrate"><span class="v">${fmtRate(f.wan.in_bps)}</span><span class="muted">download, ${fmtRate(f.wan.out_bps)} upload via ${esc(f.wan.interfaces.join(', '))}</span></div>` : ''}
+      ${f.cpu != null ? `<p class="muted">CPU-belasting: ${f.cpu}%</p>` : ''}
+      ${f.interfaces?.length ? `<h2 class="sub">Interfaces</h2><table class="mini"><tr><th>Naam</th><th>Status</th><th class="num">In</th><th class="num">Uit</th></tr>${f.interfaces.map((i) => `<tr><td>${esc(i.name)}${i.alias ? `<span class="sub"> ${esc(i.alias)}</span>` : ''}</td><td>${i.up ? 'up' : 'down'}</td><td class="num">${i.in_bps == null ? '–' : fmtRate(i.in_bps)}</td><td class="num">${i.out_bps == null ? '–' : fmtRate(i.out_bps)}</td></tr>`).join('')}</table>` : ''}
+      ${f.syslog ? `<h2 class="sub">Beveiliging, laatste 15 min: ${f.threats} dreigingen, ${f.blocked} geblokkeerd</h2>${(f.recent || []).slice(0, 40).map(evRow).join('') || '<p class="muted">Geen meldingen.</p>'}` : ''}`);
+  };
 
   // ---------- kaart ----------
   let map, overlay, roomLayer;
@@ -180,8 +214,11 @@
       if (bps >= 1e6) rate = `<span class="rate" style="--c:${rateColor(bps)}">${fmtRate(bps)}</span>`;
     }
     const lbl = state.showLabels ? `<span class="lbl">${esc(d.name)}</span>` : '';
+    const s = state.fw.devices?.[d.id];
+    const threats = s ? s.threat + s.malware : 0;
+    const secBadge = threats ? `<span class="sec" title="${threats} dreigingen (15 min)">${threats > 99 ? '99+' : threats}</span>` : '';
     return L.divIcon({ className: '', iconSize: [30, 30], iconAnchor: [15, 15],
-      html: `<div class="${cls}">${ring}<span class="core" style="background:${tColor(d.type)}">${svg(d.type)}</span><span class="st st-${esc(d.status || 'unknown')}"></span>${rate}${lbl}</div>` });
+      html: `<div class="${cls}">${ring}<span class="core" style="background:${tColor(d.type)}">${svg(d.type)}</span><span class="st st-${esc(d.status || 'unknown')}"></span>${secBadge}${rate}${lbl}</div>` });
   }
 
   function renderAll() {
@@ -353,6 +390,7 @@
       <div class="row"><span class="pill">${stDot(d.status)}${esc(STATUS[d.status] || 'Onbekend')}${d.status_detail ? ' · ' + esc(d.status_detail) : ''}</span>
         ${d.status_source ? `<span class="muted small">via ${esc(d.status_source)}${d.last_seen ? ', gezien ' + esc(fmtTime(d.last_seen)) : ''}</span>` : ''}</div>
       ${['ap', 'switch'].includes(d.type) ? `<div id="liveWrap">${liveBlock(d)}</div>` : ''}
+      <div id="secWrap">${secBlock(d)}</div>
       ${d.auto_placed ? `<div class="note">Automatisch geplaatst op basis van de locatie in Excel. Klopt de plek?${isAdmin() ? ' Bevestig of versleep in Bewerken.' : ''}</div>` : ''}
       <dl>${rows}${extra}</dl>
       ${metrics ? `<h2 class="sub">Live waarden</h2><dl>${metrics}</dl>` : ''}

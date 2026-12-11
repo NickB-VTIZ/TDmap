@@ -70,6 +70,12 @@ textarea.code { font-family: ui-monospace, Menlo, monospace; font-size: 12px; wi
 .k-val { font-size: 18px; font-weight: 700; font-variant-numeric: tabular-nums; line-height: 1.1; white-space: nowrap; }
 .k-val.ok { color: var(--ok); } .k-val.bad { color: var(--bad); }
 .actions { display: flex; gap: 6px; }
+.kbtn { background: none; border: 0; border-left: 1px solid var(--line); border-radius: 0; text-align: left; padding: 2px 12px; color: inherit; }
+.kbtn:hover { background: rgba(148,163,184,.08); }
+.dev .sec { position: absolute; left: -6px; top: -7px; min-width: 16px; height: 16px; padding: 0 4px; border-radius: 8px; background: var(--bad); color: #fff; font-size: 10px; font-weight: 800; display: grid; place-items: center; box-shadow: 0 0 10px var(--bad); }
+.evt { display: grid; grid-template-columns: auto 1fr auto; gap: 8px; padding: 5px 0; border-bottom: 1px solid var(--line); font-size: 12px; align-items: center; }
+.evt .k { padding: 1px 6px; border-radius: 6px; font-weight: 700; font-size: 11px; }
+.k-blocked { background: rgba(148,163,184,.18); } .k-threat { background: rgba(255,176,32,.25); color: var(--warn); } .k-malware { background: rgba(255,84,104,.25); color: var(--bad); }
 button.icon { padding: 6px 10px; }
 
 /* panelen */
@@ -206,3 +212,5 @@ table.list th { color: var(--muted); font-weight: 500; font-size: 12px; }
   .drawer { left: 12px; width: auto; top: auto; bottom: 12px; max-height: 60vh; }
   .actions button:not(.icon) { padding: 6px 8px; font-size: 13px; }
 }
+.modal-card h2.sub { font-size: 11px; text-transform: uppercase; letter-spacing: .08em; color: var(--muted); margin: 16px 0 6px; font-weight: 600; }
+.toplist li.muted { display: block; }

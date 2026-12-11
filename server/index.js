@@ -142,6 +142,29 @@ app.get('/api/devices/:id/ports', sec.requireUser, wrap(async (req, res) => {
 
 app.get('/api/traffic', sec.requireUser, (req, res) => res.json(traffic.view(req.user.role === 'admin')));
 
+// Firewall: WAN/CPU (SNMP) en beveiligingsmeldingen per toestel (syslog). Details per client enkel voor beheerders.
+app.get('/api/firewall', sec.requireUser, (req, res) => {
+  const fwlogs = require('./fwlogs'), fwsnmp = require('./fwsnmp');
+  const admin = req.user.role === 'admin';
+  const { perClient, recent } = fwlogs.summary(15);
+  const devices = {};
+  let blocked = 0, threats = 0;
+  for (const [ip, c] of perClient) {
+    blocked += c.blocked; threats += c.threat + c.malware;
+    const { id } = traffic.deviceForIp(ip);
+    if (!id) continue;
+    const d = devices[id] || (devices[id] = { blocked: 0, threat: 0, malware: 0 });
+    d.blocked += c.blocked; d.threat += c.threat; d.malware += c.malware;
+  }
+  const snmpState = fwsnmp.state();
+  res.json({
+    syslog: fwlogs.stats.packets > 0, blocked, threats, devices,
+    recent: admin ? recent.slice(-60).reverse().map((e) => ({ ...e, device_id: traffic.deviceForIp(e.client).id })) : undefined,
+    wan: snmpState.wan, cpu: snmpState.cpu, snmp_updated: snmpState.updated,
+    interfaces: admin ? snmpState.interfaces : undefined,
+  });
+});
+
 // Racks: switches gegroepeerd per rack
 app.get('/api/racks', sec.requireUser, (req, res) => {
   const sws = db.prepare(`SELECT * FROM devices WHERE type = 'switch' ORDER BY rack, name`).all().map(rowOut);

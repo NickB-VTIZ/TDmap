@@ -65,6 +65,14 @@ function ingestPerIp(perIp, sessionCount = 0) {
   return state;
 }
 
+// Bij welk toestel (AP/switch) hoort een client-IP? Via de Aruba-clientlijst, anders een toestel met dat IP.
+function deviceForIp(ip) {
+  const c = clients.get(ip);
+  if (c?.serial) { const d = db.prepare('SELECT id FROM devices WHERE lower(serial) = lower(?)').get(c.serial); if (d) return { id: d.id, client: c }; }
+  const d = db.prepare('SELECT id FROM devices WHERE ip = ?').get(ip);
+  return d ? { id: d.id, client: c || null } : { id: null, client: c || null };
+}
+
 function setError(msg) { state = { ...state, error: msg }; }
 
 // Wat de browser krijgt: kijkers zien enkel totalen per toestel, beheerders ook de clients
@@ -74,4 +82,4 @@ function view(isAdmin) {
   return { updated: state.updated, total_bps: state.total_bps, unmapped_bps: state.unmapped_bps, devices, error: state.error ? 'Koppeling met fout' : null };
 }
 
-module.exports = { setClients, ingest, ingestPerIp, view, setError, isPrivate };
+module.exports = { setClients, ingest, ingestPerIp, view, setError, isPrivate, deviceForIp };

@@ -74,13 +74,32 @@ Een actieve koppeling synchroniseert automatisch volgens haar interval.
 |---|---|---|
 | **Synology Surveillance Station** | Camera's (nieuwe komen bij "nog te plaatsen"), status, snapshots | NAS-adres, aparte DSM-gebruiker zonder 2FA met kijkrechten in Surveillance Station |
 | **HPE Aruba Central** | AP's en switches: status, IP, MAC, serienummer, clients; poorten per switch op aanvraag | **New Central**: Personal API client uit GreenLake (Manage Workspace › Personal API clients) + basis-URL van je cluster (bv. `https://de3.api.central.arubanetworks.com`); TDmap haalt zelf tokens. **Classic**: API Gateway-URL + access/refresh token. |
-| **Barracuda CloudGen Firewall** | Live internetverkeer per client, opgeteld per AP/switch (via de clientlijst van Aruba), top-verbruikers en toepassingen | **IPFIX-export** naar de NAS (UDP 4739, BigEndian, intermediate flow report 1 min) + een PASS-regel in de host firewall. Optioneel REST API (8443 + X-API-Token) voor status. Clientgegevens ziet enkel een beheerder; er wordt niets bewaard. |
+| **Barracuda CloudGen Firewall** | Live internetverkeer per client (IPFIX), dreigingen en geblokkeerde verbindingen per client (syslog), WAN-bandbreedte en CPU (SNMP), status (REST API). Alles opgeteld per AP/switch via de clientlijst van Aruba. | Zie *Barracuda instellen* hieronder. Clientgegevens ziet enkel een beheerder; er wordt niets bewaard. |
 | **Shelly** | Online/offline, vermogen, schakelstand, temperatuur (Gen1 en Gen2/Pro) | IP-adressen in TDmap; optioneel het wachtwoord van de Shelly's |
 | **Loxone Miniserver** | Status, firmware, aantal ruimtes en functies | Adres + gebruiker met leesrechten |
 | **Modbus TCP** | Registers van Logo!, Countis, PM5000, SMA (per toestel in te stellen, met sjablonen) | IP-adressen; registerlijst per toestel via *Bewerken* |
 | **Bereikbaarheid** (ingebouwd) | TCP-test naar typische poorten voor elk toestel met IP | Niets; interval bij *Algemeen* |
 
 Aanpassen of uitbreiden: elke koppeling is één bestand in `server/integrations/` met `fields`, `test()` en `sync()`.
+
+## Barracuda instellen
+
+Alles in de **boxconfiguratie van de firewall in de Control Center**, telkens afsluiten met *Send Changes* en *Activate*.
+
+1. **IPFIX** (live verkeer): Box › Infrastructure Services › General Firewall Configuration › Audit and Reporting › IPFIX Streaming:
+   *Enable IPFIX Export* = yes, *Enable Intermediate Flow Report* = yes (1 min), template *Extended without proprietary fields*,
+   collector: UDP, IP van de NAS, poort **4739**.
+2. **Syslog** (beveiliging): Box › Infrastructure Services › Syslog Streaming: *Enable the Syslog service* = yes;
+   *Logdata Filters*: nieuw filter met de firewall-logs (Firewall-Activity en Firewall-Threat);
+   *Logstream Destinations*: explicit-IP = IP van de NAS, poort **5514**, UDP; *Logdata Streams*: koppel filter en bestemming.
+   Zorg dat de firewall-activity-log in het formaat `key=value` staat (General Firewall Configuration).
+3. **SNMP** (WAN en CPU): Box › Infrastructure Services › SNMP Service: v2c, community, en het IP van de NAS als toegelaten peer.
+4. **Host firewall**: Box › Infrastructure Services › Host Firewall Rules:
+   - tab **Outbound-User**: regel *TDMAP-OUT*, actie **Pass**, bron = de box (Any), bestemming = IP van de NAS, service **UDP 4739 + UDP 5514**.
+   - tab **Inbound-User** (enkel als SNMP/REST geweigerd wordt): regel *TDMAP-IN*, actie **Pass**, bron = IP van de NAS, bestemming = management-IP van de box, service **UDP 161** (SNMP) en **TCP 8443** (REST).
+5. **NAS**: laat UDP 4739 en 5514 toe in de Synology-firewall (Configuratiescherm › Beveiliging › Firewall), en zorg dat ze in `docker-compose.yml` staan.
+
+In TDmap: Instellingen › Koppelingen › Barracuda, zet de gewenste bronnen aan en klik *Verbinding testen*: die toont per bron wat er binnenkomt.
 
 ## Verdieping toevoegen
 

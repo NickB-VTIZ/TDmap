@@ -1,0 +1,83 @@
+// Syslog-ontvanger voor de Barracuda CloudGen Firewall (firewall activity- en threat-logs).
+// Formaat van de activity-log: "... Block: type=FWD|proto=TCP|srcIF=..|srcIP=..|srcPort=..|dstIP=..|dstPort=..|dstService=..|rule=..|info=..|..."
+const dgram = require('dgram');
+
+let sock = null, cfgKey = '';
+const events = []; // ringbuffer, nieuwste achteraan
+const MAX = 5000;
+const stats = { packets: 0, parsed: 0, rejected: 0, lastPacket: null, lastSender: null, error: null };
+
+const isPrivate = (ip) => /^(10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)/.test(ip || '');
+const IPV4 = /\b(\d{1,3}(?:\.\d{1,3}){3})\b/g;
+
+function classify(action, text) {
+  const t = text.toLowerCase();
+  if (/virus|malware|\batd\b|ransom|trojan/.test(t)) return 'malware';
+  if (/\bips\b|threat|attack|exploit|intrusion|botnet|c&c|\bc2\b/.test(t)) return 'threat';
+  if (/^(block|deny|drop|remove|fail)/i.test(action || '')) return 'blocked';
+  return null; // Allow e.d. niet bijhouden
+}
+
+function parse(line) {
+  const kv = {};
+  if (line.includes('|')) {
+    for (const part of line.split('|')) {
+      const m = /([A-Za-z][\w-]*)=(.*)$/.exec(part.trim());
+      if (m) kv[m[1]] = m[2].trim();
+    }
+  } else for (const m of line.matchAll(/([A-Za-z][\w-]*)=([^\s|]+)/g)) kv[m[1]] = m[2];
+  for (const k of ['srcIP', 'dstIP']) if (kv[k] && !/^\d{1,3}(\.\d{1,3}){3}$/.test(kv[k])) delete kv[k];
+  const action = (/\s([A-Za-z][\w-]*):\s*type=/.exec(line) || [])[1] || (/\b(Block|Deny|Drop|Detect|Alert|Remove|Fail)\b/i.exec(line) || [])[1] || null;
+  const kind = classify(action, line);
+  if (!kind) return null;
+  let src = kv.srcIP, dst = kv.dstIP;
+  if (!src) { const ips = [...line.matchAll(IPV4)].map((m) => m[1]); src = ips.find(isPrivate) || ips[0]; dst = ips.find((x) => x !== src) || null; }
+  // de client is het interne adres
+  const client = isPrivate(src) ? src : isPrivate(dst) ? dst : null;
+  if (!client) return null;
+  return {
+    t: Date.now(), kind, action, client, remote: client === src ? dst : src,
+    port: kv.dstPort || null, service: kv.dstService || kv.proto || null, rule: kv.rule || null,
+    info: (kv.info || kv.reason || '').slice(0, 120) || null,
+  };
+}
+
+function onMessage(buf, rinfo, allowFrom) {
+  if (allowFrom && rinfo.address !== allowFrom) { stats.rejected++; return; }
+  stats.packets++; stats.lastPacket = new Date().toISOString(); stats.lastSender = rinfo.address;
+  for (const line of buf.toString('utf8').split(/\r?\n/)) {
+    if (!line.trim()) continue;
+    const e = parse(line);
+    if (!e) continue;
+    stats.parsed++;
+    events.push(e);
+    if (events.length > MAX) events.splice(0, events.length - MAX);
+  }
+}
+
+function ensure({ enabled, port, allowFrom }) {
+  const key = enabled ? `${port}|${allowFrom}` : '';
+  if (key === cfgKey) return;
+  if (sock) { try { sock.close(); } catch { /* al dicht */ } sock = null; }
+  cfgKey = key;
+  if (!enabled) return;
+  sock = dgram.createSocket('udp4');
+  sock.on('message', (m, r) => onMessage(m, r, allowFrom || null));
+  sock.on('error', (e) => { console.warn('[syslog]', e.message); stats.error = e.message; });
+  sock.bind(Number(port) || 5514, () => { stats.error = null; console.log(`[syslog] luistert op UDP ${port}`); });
+}
+
+// Telling per client over de laatste N minuten + recente gebeurtenissen
+function summary(minutes = 15) {
+  const from = Date.now() - minutes * 60e3;
+  const recent = events.filter((e) => e.t >= from);
+  const perClient = new Map();
+  for (const e of recent) {
+    const c = perClient.get(e.client) || { blocked: 0, threat: 0, malware: 0 };
+    c[e.kind]++;
+    perClient.set(e.client, c);
+  }
+  return { perClient, recent };
+}
+
+module.exports = { ensure, summary, stats, _onMessage: onMessage, _parse: parse };
