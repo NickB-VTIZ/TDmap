@@ -45,7 +45,8 @@ function start() {
   const fastTick = () => {
     for (const def of LIST.filter((d) => d.fast)) {
       const cfg = store.getConfig(def.id);
-      if (!cfg.enabled || !cfg.sessions_path) continue;
+      if (def.ensure) def.ensure(cfg);
+      if (!cfg.enabled) continue;
       const every = Math.max(5, Number(cfg.interval_sec || 15)) * 1000;
       if (Date.now() - (lastRun[def.id] || 0) < every - 500 || running.has(def.id)) continue;
       lastRun[def.id] = Date.now();

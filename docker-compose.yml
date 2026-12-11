@@ -6,6 +6,7 @@ services:
     restart: unless-stopped
     ports:
       - "3080:3080"
+      - "4739:4739/udp"   # IPFIX van de Barracuda (live verkeer)
     volumes:
       - ./data:/data
     # Enkel MASTER_PASSWORD staat in .env; al de rest stel je in via Instellingen in de app.

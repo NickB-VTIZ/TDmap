@@ -35,6 +35,11 @@ function ingest(sessions) {
     perIp.set(s.src, e);
   }
   for (const id of prevBytes.keys()) if (!seen.has(id)) prevBytes.delete(id);
+  return ingestPerIp(perIp, sessions.length);
+}
+
+// perIp: Map ip -> { bps, apps: Map(app -> gewicht) } — gemeenschappelijk voor REST en IPFIX
+function ingestPerIp(perIp, sessionCount = 0) {
 
   const bySerial = new Map(db.prepare(`SELECT id, serial FROM devices WHERE serial IS NOT NULL`).all().map((d) => [String(d.serial).toLowerCase(), d.id]));
   const byIp = new Map(db.prepare(`SELECT id, ip FROM devices WHERE ip IS NOT NULL`).all().map((d) => [d.ip, d.id]));
@@ -55,7 +60,7 @@ function ingest(sessions) {
   }
   for (const d of Object.values(devices)) { d.bps = Math.round(d.bps); d.clients.sort((a, b) => b.bps - a.bps); d.clients = d.clients.slice(0, 15); }
   top.sort((a, b) => b.bps - a.bps);
-  state = { updated: new Date().toISOString(), total_bps: Math.round(total), unmapped_bps: Math.round(unmapped), sessions: sessions.length,
+  state = { updated: new Date().toISOString(), total_bps: Math.round(total), unmapped_bps: Math.round(unmapped), sessions: sessionCount,
     clients_known: clients.size, devices, top: top.slice(0, 25), error: null };
   return state;
 }
@@ -69,4 +74,4 @@ function view(isAdmin) {
   return { updated: state.updated, total_bps: state.total_bps, unmapped_bps: state.unmapped_bps, devices, error: state.error ? 'Koppeling met fout' : null };
 }
 
-module.exports = { setClients, ingest, view, setError, isPrivate };
+module.exports = { setClients, ingest, ingestPerIp, view, setError, isPrivate };
