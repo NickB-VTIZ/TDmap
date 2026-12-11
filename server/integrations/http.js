@@ -18,9 +18,12 @@ async function request(url, { method = 'GET', headers = {}, body, form, timeout 
     res = await fetch(url, opt);
   } catch (e) {
     const c = e.cause?.code || e.name;
-    if (c === 'TimeoutError') throw new Error(`Geen antwoord binnen ${timeout / 1000}s (${new URL(url).host})`);
-    if (/CERT|SELF_SIGNED|UNABLE_TO_VERIFY/.test(c)) throw new Error('TLS-certificaat niet vertrouwd. Zet "Certificaat controleren" uit voor een zelfondertekend certificaat.');
-    throw new Error(`Verbinding mislukt (${c || e.message})`);
+    const fail = (msg) => Object.assign(new Error(msg), { code: c });
+    if (c === 'TimeoutError' || c === 'UND_ERR_CONNECT_TIMEOUT') throw fail(`Geen antwoord binnen ${timeout / 1000}s (${new URL(url).host})`);
+    if (/CERT|SELF_SIGNED|UNABLE_TO_VERIFY|ERR_TLS/.test(c)) throw fail('TLS-certificaat niet vertrouwd. Zet "Certificaat controleren" uit voor een zelfondertekend certificaat.');
+    if (c === 'ECONNREFUSED') throw fail(`Verbinding geweigerd door ${new URL(url).host}`);
+    if (c === 'EHOSTUNREACH' || c === 'ENETUNREACH') throw fail(`${new URL(url).hostname} is niet bereikbaar vanaf deze server`);
+    throw fail(`Verbinding mislukt (${c || e.message})`);
   }
   if (raw) return res;
   const text = await res.text();

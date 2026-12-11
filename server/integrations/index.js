@@ -11,8 +11,9 @@ const running = new Set();
 async function run(id, kind = 'sync') {
   const def = BY_ID[id];
   if (!def) throw new Error('Onbekende koppeling');
-  if (running.has(id)) throw new Error('Deze koppeling is al bezig');
-  running.add(id);
+  const key = kind === 'test' ? `${id}:test` : id;
+  if (running.has(key)) throw new Error(kind === 'test' ? 'De vorige test loopt nog; wacht een halve minuut en probeer opnieuw' : 'Deze koppeling is al bezig');
+  running.add(key);
   try {
     const cfg = store.getConfig(id);
     const result = await (kind === 'test' ? def.test(cfg) : def.sync(cfg));
@@ -21,7 +22,7 @@ async function run(id, kind = 'sync') {
   } catch (e) {
     if (kind === 'sync') store.recordRun(id, false, e.message);
     throw e;
-  } finally { running.delete(id); }
+  } finally { running.delete(key); }
 }
 
 // Planner: elke minuut kijken welke koppelingen aan de beurt zijn

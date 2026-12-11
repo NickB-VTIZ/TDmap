@@ -29,9 +29,23 @@ const def = {
   ],
 };
 
-const get = (cfg, path) => request(`${baseUrl(cfg.url)}${path}`, {
-  headers: { 'X-API-Token': cfg.token || '', Accept: 'application/json' }, verifyTls: cfg.verify_tls === true, timeout: 15000,
+const get = (cfg, path, timeout = 10000) => request(`${baseUrl(cfg.url)}${path}`, {
+  headers: { 'X-API-Token': cfg.token || '', Accept: 'application/json' }, verifyTls: cfg.verify_tls === true, timeout,
 });
+
+// Eerst snel nagaan of de REST API bereikbaar is, met een duidelijke uitleg als dat niet zo is
+async function probe(cfg) {
+  const host = new URL(baseUrl(cfg.url)).host;
+  try { await get(cfg, '/rest/control/v1/box', 6000); return; }
+  catch (e) {
+    if (e.status === 401 || e.status === 403) throw new Error('De firewall antwoordt, maar weigert het token. Controleer het X-API-Token en of de beheerder achter het token de rol "Access to REST API" heeft.');
+    if (e.status) return; // HTTP-antwoord (bv. 404): API is bereikbaar
+    if (e.code === 'ECONNREFUSED') throw new Error(`Poort dicht op ${host}. Zet in de REST API Service "Enable HTTPS interface" aan met deze poort, en vink "Bind to Management IPs" aan: anders luistert de API enkel op 127.0.0.1. Gebruik ook een management-IP van de box.`);
+    if (/Geen antwoord|niet bereikbaar/.test(e.message)) throw new Error(`Geen antwoord van ${host}. Waarschijnlijk is dit geen management-IP van de box (de REST API luistert enkel daar), of laat de host firewall de NAS niet toe op deze poort.`);
+    if (/TLS|SSL|EPROTO/.test(e.message + e.code)) throw new Error(`${e.message} Controleer ook of je https:// gebruikt en de HTTPS-poort van de REST API Service.`);
+    throw e;
+  }
+}
 
 // Zoekt de lijst met sessies in een antwoord, ongeacht de exacte vorm
 function findArray(data) {
@@ -70,6 +84,7 @@ async function fetchSessions(cfg) {
 
 def.test = async (cfg) => {
   if (!cfg.token) throw new Error('X-API-Token ontbreekt');
+  await probe(cfg);
   const store = require('./store');
   const tried = [];
   for (const p of cfg.sessions_path ? [cfg.sessions_path, ...CANDIDATES] : CANDIDATES) {

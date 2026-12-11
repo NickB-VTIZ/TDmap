@@ -1,6 +1,6 @@
 {
   "name": "tdmap",
-  "version": "0.4.0",
+  "version": "0.4.1",
   "description": "TDmap: camera's, netwerk en gebouwbeheer van VTI Zandhoven op het grondplan",
   "main": "server/index.js",
   "private": true,
