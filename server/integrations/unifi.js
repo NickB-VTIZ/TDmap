@@ -81,6 +81,9 @@ def.sync = async (cfg) => {
   const net = cfg.netwerk || 'IoT';
   let nDev = 0, nCl = 0, created = 0;
   const idMap = new Map(); // unifi-id → tdmap-id
+  const macMap = new Map(); // mac → tdmap-id
+  const allClients = [];
+  let nLinked = 0;
   for (const site of pickSites(cfg, sites)) {
     const devs = await all(cfg, base, `/sites/${site.id}/devices`);
     for (const d of devs) {
@@ -91,6 +94,7 @@ def.sync = async (cfg) => {
         extra: { netwerk: net, unifi_id: d.id, site: site.name, firmware: d.firmwareVersion } });
       if (r.created) created++;
       idMap.set(d.id, r.id);
+      if (mac) macMap.set(String(mac).toLowerCase(), r.id);
       const state = String(d.state || '').toUpperCase();
       let metrics;
       if (devs.length <= 60) {
@@ -102,17 +106,40 @@ def.sync = async (cfg) => {
       setStatus(r.id, state === 'ONLINE' ? 'online' : state === 'OFFLINE' ? 'offline' : state ? 'warning' : 'unknown', 'unifi', d.state || null, metrics);
       nDev++;
     }
+    // Clients: eerst de uitgebreide lijst (stat/sta: AP-MAC, SSID, signaal, VLAN), anders de Integration API
+    let list = null;
     try {
-      const cl = await all(cfg, base, `/sites/${site.id}/clients`);
-      traffic.setClients(cl.map((c) => ({
-        ip: pick(c, 'ipAddress', 'ip'), mac: pick(c, 'macAddress', 'mac'), name: pick(c, 'name', 'hostname'),
-        device_id: idMap.get(pick(c, 'uplinkDeviceId', 'apId', 'uplinkId')) || null,
-        type: c.type || null, ssid: pick(c.access || {}, 'ssid', 'wlanName') || null, netwerk: net, sinds: c.connectedAt || null, bron: 'unifi',
-      })), 'unifi');
-      nCl += cl.length;
-    } catch (e) { console.warn('[unifi] clients:', e.message); }
+      const legacy = base.replace(/\/integration\/v1$/, '/api');
+      const r = await api(cfg, `/s/${encodeURIComponent(site.internalReference || 'default')}/stat/sta`, legacy);
+      if (Array.isArray(r?.data)) {
+        list = r.data.map((c) => ({
+          ip: c.ip || c.last_ip, mac: c.mac, name: c.name || c.hostname || c.oui || null,
+          device_id: macMap.get(String(c.is_wired ? c.sw_mac : c.ap_mac || '').toLowerCase()) || null,
+          port: c.is_wired && c.sw_port != null ? String(c.sw_port) : null,
+          type: c.is_wired ? 'WIRED' : 'WIRELESS', ssid: c.essid || null, vlan: c.vlan ?? null, signaal: c.signal ?? c.rssi ?? null,
+          os: c.os_name || c.dev_cat || null, fabrikant: c.oui || null, sinds: c.assoc_time ? new Date(c.assoc_time * 1000).toISOString() : null,
+          netwerk: net, bron: 'unifi',
+        }));
+      }
+    } catch { /* niet beschikbaar: Integration API gebruiken */ }
+    if (!list) {
+      try {
+        const cl = await all(cfg, base, `/sites/${site.id}/clients`);
+        list = cl.map((c) => ({
+          ip: pick(c, 'ipAddress', 'ip'), mac: pick(c, 'macAddress', 'mac'), name: pick(c, 'name', 'hostname'),
+          device_id: idMap.get(pick(c, 'uplinkDeviceId', 'apId', 'uplinkId')) || macMap.get(String(pick(c.access || {}, 'apMacAddress', 'apMac') || '').toLowerCase()) || null,
+          type: c.type || null, ssid: pick(c.access || {}, 'ssid', 'wlanName') || null, netwerk: net, sinds: c.connectedAt || null, bron: 'unifi',
+        }));
+      } catch (e) { console.warn('[unifi] clients:', e.message); }
+    }
+    if (list) {
+      allClients.push(...list);
+      nCl += list.length;
+      nLinked += list.filter((c) => c.device_id).length;
+    }
   }
-  return `${nDev} UniFi-toestellen en ${nCl} clients bijgewerkt, ${created} nieuw.`;
+  traffic.setClients(allClients, 'unifi');
+  return `${nDev} UniFi-toestellen en ${nCl} clients (${nLinked} aan een AP/switch gekoppeld) bijgewerkt, ${created} nieuw.`;
 };
 
 module.exports = def;

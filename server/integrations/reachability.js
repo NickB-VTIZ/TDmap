@@ -6,7 +6,7 @@ const { setStatus } = require('./devices');
 
 const PORTS = { camera: [554, 80, 443], ap: [443, 22], switch: [443, 22, 80], shelly: [80], loxone: [80, 443], modbus: [502, 80], sma: [502, 443, 80], overig: [80, 443, 22] };
 // statusbronnen die nauwkeuriger zijn dan een TCP-test: die laten we staan als ze recent zijn
-const BETTER = ['synology', 'aruba', 'shelly', 'loxone', 'modbus'];
+const BETTER = ['synology', 'aruba', 'shelly', 'loxone', 'modbus', 'unifi'];
 
 function tcp(host, port, timeout = 1500) {
   return new Promise((resolve) => {
@@ -25,13 +25,16 @@ async function check(d) {
 }
 
 async function run() {
-  const list = db.prepare(`SELECT id, type, ip, status_source, updated_at FROM devices WHERE ip IS NOT NULL AND ip != ''`).all()
+  const list = db.prepare(`SELECT id, type, ip, source_key, status_source, updated_at FROM devices WHERE ip IS NOT NULL AND ip != ''`).all()
     .filter((d) => /^[\w.-]+(:\d+)?$/.test(d.ip));
   const enabled = new Set(db.prepare('SELECT id FROM integrations WHERE enabled = 1').all().map((r) => r.id));
   let up = 0;
   for (let i = 0; i < list.length; i += 20) {
     await Promise.all(list.slice(i, i + 20).map(async (d) => {
       if (BETTER.includes(d.status_source) && enabled.has(d.status_source)) return;
+      // toestellen uit een koppeling (bv. UniFi op een apart netwerk) krijgen hun status van die koppeling
+      const src = String(d.source_key || '').split(':')[0];
+      if (BETTER.includes(src) && enabled.has(src)) return;
       const port = await check(d);
       if (port) up++;
       setStatus(d.id, port ? 'online' : 'offline', 'tcp', port ? `poort ${port} open` : 'geen antwoord');

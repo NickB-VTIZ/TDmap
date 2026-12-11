@@ -553,14 +553,21 @@
         `<tr><td>${esc(c.name || c.ip)}${c.name ? `<div class="sub">${esc(c.ip)}</div>` : ''}</td><td class="small">${esc((c.apps || []).join(', '))}</td><td class="num" style="color:${rateColor(c.bps)}">${fmtRate(c.bps)}</td></tr>`).join('')}</table>` : ''}`;
   }
 
+  function fmtMetric(k, v) {
+    if (k === 'uptime_s') { const s = Number(v); return ['Uptime', s >= 86400 ? `${Math.floor(s / 86400)} d ${Math.floor((s % 86400) / 3600)} u` : s >= 3600 ? `${Math.floor(s / 3600)} u ${Math.floor((s % 3600) / 60)} min` : `${Math.round(s / 60)} min`]; }
+    if (/_pct$/.test(k)) return [k.replace(/_pct$/, '').replace(/_/g, ' ').replace(/^cpu$/, 'CPU').replace(/^./, (c) => c.toUpperCase()), `${Math.round(Number(v) * 10) / 10} %`];
+    if (/_w$/.test(k)) return [k.replace(/_w$/, '').replace(/_/g, ' ').replace(/^./, (c) => c.toUpperCase()), `${v} W`];
+    return [k.replace(/_/g, ' ').replace(/^./, (c) => c.toUpperCase()), v];
+  }
+
   function showDevice(d, keepExtras = false) {
     if (d.type === 'switch') return showSwitch(d, keepExtras);
     $('detail').classList.remove('wide');
     const rows = FIELDS.filter(([k]) => d[k]).map(([k, l]) => `<dt>${l}</dt><dd>${esc(d[k])}</dd>`).join('');
-    const extra = Object.entries(d.extra || {}).filter(([k, v]) => v != null && v !== '' && typeof v !== 'object' && !['syno_id', 'tabblad'].includes(k))
+    const extra = Object.entries(d.extra || {}).filter(([k, v]) => v != null && v !== '' && typeof v !== 'object' && !['syno_id', 'tabblad', 'unifi_id', 'site_id', 'live_at', 'poort_aantal', 'aruba_naam', 'rack_volgorde'].includes(k))
       .map(([k, v]) => `<dt>${esc(k.replace(/_/g, ' '))}</dt><dd>${esc(v)}</dd>`).join('');
     const metrics = Object.entries(d.metrics || {}).filter(([, v]) => v != null && v !== '')
-      .map(([k, v]) => `<dt>${esc(k.replace(/_/g, ' '))}</dt><dd>${esc(v)}</dd>`).join('');
+      .map(([k, v]) => { const [l, val] = fmtMetric(k, v); return `<dt>${esc(l)}</dt><dd>${esc(val)}</dd>`; }).join('');
     const isSynoCam = d.type === 'camera' && d.extra?.syno_id;
     const link = d.ip && ['shelly', 'loxone', 'sma', 'switch'].includes(d.type) ? `<a href="http://${esc(d.ip)}" target="_blank" rel="noopener noreferrer" style="color:var(--accent)">Webinterface openen</a>` : '';
     const prev = keepExtras ? { snap: $('snapWrap')?.innerHTML, ports: $('portsWrap')?.innerHTML } : {};
