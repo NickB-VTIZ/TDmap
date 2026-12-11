@@ -26,7 +26,7 @@ function bases(cfg) {
   if (/\/integration\/v1$/.test(b)) return [b];
   if (/api\.ui\.com$/i.test(new URL(b).host)) {
     if (!cfg.host_id) throw new Error('Vul de Host-ID van de console in om via api.ui.com te verbinden');
-    return [`${b}/v1/connector/consoles/${encodeURIComponent(cfg.host_id)}/proxy/network/integration/v1`];
+    return [`${b}/v1/connector/consoles/${encodeURIComponent(String(cfg.host_id).trim()).replace(/%3A/gi, ':')}/proxy/network/integration/v1`];
   }
   return [`${b}/proxy/network/integration/v1`, `${b}/integration/v1`];
 }
