@@ -63,6 +63,7 @@
       <div class="kpi" title="Offline toestellen"><span class="k-label">Offline</span><span id="kpiOff" class="k-val bad">–</span></div>
     </div>
     <div class="actions">
+      <button id="monBtn" class="ghost">Monitoring <span id="monBadge" class="mbadge hidden"></span></button>
       <button id="racksBtn" class="ghost">Racks</button>
       <button id="editBtn" class="ghost hidden" aria-pressed="false">Bewerken</button>
       <button id="settingsBtn" class="ghost hidden">Instellingen</button>
@@ -106,6 +107,22 @@
     <button class="close" id="detailClose" aria-label="Sluiten">×</button>
     <div id="detailBody"></div>
   </aside>
+
+  <section id="monitor" class="overlay hidden" aria-label="Monitoring">
+    <div class="overlay-head">
+      <h2>Monitoring</h2>
+      <p class="muted" id="monSub">Sensoren per toestel: ping (SmokePing), TCP-poort en HTTP. Klik een sensor voor de grafiek.</p>
+      <div class="mon-tiles" id="monTiles"></div>
+      <button class="close" id="monClose" aria-label="Sluiten">×</button>
+    </div>
+    <div class="overlay-body mon-body">
+      <div class="mon-main">
+        <div class="row mon-filter"><input id="monSearch" placeholder="Zoek toestel, lokaal, IP…"><div class="chips" id="monStates"></div></div>
+        <table class="mon-table" id="monTable"></table>
+      </div>
+      <aside class="mon-side"><h3>Gebeurtenissen</h3><ul id="monEvents" class="mon-events"></ul></aside>
+    </div>
+  </section>
 
   <section id="racks" class="overlay hidden" aria-label="Racks">
     <div class="overlay-head">

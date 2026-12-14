@@ -3,7 +3,7 @@ const store = require('./store');
 const settings = require('../settings');
 const reachability = require('./reachability');
 
-const LIST = [require('./synology'), require('./aruba'), require('./barracuda'), require('./shelly'), require('./loxone'), require('./modbus'), require('./unifi'), require('./camdirect')];
+const LIST = [require('./synology'), require('./aruba'), require('./barracuda'), require('./shelly'), require('./loxone'), require('./modbus'), require('./unifi'), require('./camdirect'), require('../alerts').def];
 const BY_ID = Object.fromEntries(LIST.map((d) => [d.id, d]));
 
 const running = new Set();
@@ -33,7 +33,7 @@ function start() {
     const now = Date.now();
     for (const def of LIST) {
       const cfg = store.getConfig(def.id);
-      if (!cfg.enabled || def.fast) continue;
+      if (!cfg.enabled || def.fast || def.noSync) continue;
       const every = Math.max(1, Number(cfg.interval_min || 5)) * 60e3;
       if (now - (lastRun[def.id] || 0) < every - 5e3) continue;
       lastRun[def.id] = now;

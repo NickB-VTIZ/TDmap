@@ -9,6 +9,8 @@ LABEL org.opencontainers.image.source="https://github.com/NickB-VTIZ/TDmap"
 LABEL org.opencontainers.image.description="TDmap: camera's, netwerk en gebouwbeheer op het grondplan"
 WORKDIR /app
 ENV NODE_ENV=production DATA_DIR=/data PORT=3080 TZ=Europe/Brussels
+# ping voor de monitoring (SmokePing-stijl); werkt zonder root via ICMP-datagramsockets
+RUN apt-get update && apt-get install -y --no-install-recommends iputils-ping && rm -rf /var/lib/apt/lists/*
 COPY --from=build /app/node_modules ./node_modules
 COPY package.json ./
 COPY server ./server

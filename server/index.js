@@ -140,6 +140,47 @@ app.get('/api/devices/:id/live', sec.requireUser, sec.requireCameras, wrap(async
   await require('./camstream').serve(req, res, d, { fps: Math.min(10, Math.max(1, Number(req.query.fps) || 3)) });
 }));
 
+// ---------- monitoring (PRTG/SmokePing) ----------
+const monitor = require('./monitor');
+app.get('/api/monitor', sec.requireUser, (req, res) => res.json(monitor.overview()));
+app.get('/api/monitor/sensors/:id/history', sec.requireUser, (req, res) => res.json(monitor.history(Number(req.params.id), String(req.query.range || '24h'))));
+app.get('/api/devices/:id/sensors', sec.requireUser, (req, res) => res.json(monitor.forDevice(Number(req.params.id))));
+app.post('/api/devices/:id/sensors', sec.requireUser, sec.requireAdmin, (req, res) => {
+  const d = db.prepare('SELECT id, name FROM devices WHERE id = ?').get(Number(req.params.id));
+  if (!d) return res.status(404).json({ error: 'Toestel niet gevonden' });
+  const kind = String(req.body?.kind || '');
+  let target = String(req.body?.target ?? '').trim();
+  if (!monitor.KINDS.includes(kind)) return res.status(400).json({ error: 'Kies ping, tcp of http' });
+  if (kind === 'ping') target = '';
+  if (kind === 'tcp' && !(Number(target) >= 1 && Number(target) <= 65535)) return res.status(400).json({ error: 'Geef een poort tussen 1 en 65535' });
+  if (kind === 'http') { try { const u = new URL(target); if (!['http:', 'https:'].includes(u.protocol)) throw new Error(); } catch { return res.status(400).json({ error: 'Geef een geldig http(s)-adres' }); } }
+  const num = (v) => (v === '' || v == null ? null : Number(v));
+  db.prepare(`INSERT INTO sensors (device_id, kind, target, origin, warn_ms, warn_loss) VALUES (?,?,?,'manual',?,?)
+    ON CONFLICT(device_id, kind, target) DO UPDATE SET enabled = 1, state = CASE WHEN state = 'paused' THEN 'unknown' ELSE state END`).run(d.id, kind, target, num(req.body.warn_ms), num(req.body.warn_loss));
+  audit.log(req, 'sensor_added', d.name, `${kind} ${target}`.trim());
+  res.json(monitor.forDevice(d.id));
+});
+app.patch('/api/monitor/sensors/:id', sec.requireUser, sec.requireAdmin, (req, res) => {
+  const s = db.prepare('SELECT * FROM sensors WHERE id = ?').get(Number(req.params.id));
+  if (!s) return res.status(404).json({ error: 'Sensor niet gevonden' });
+  const b = req.body || {};
+  const num = (v) => (v === '' || v == null ? null : Number(v));
+  if ('enabled' in b) db.prepare(`UPDATE sensors SET enabled = ?, origin = 'manual', state = ?, state_since = ?, fails = 0 WHERE id = ?`).run(b.enabled ? 1 : 0, b.enabled ? 'unknown' : 'paused', Math.floor(Date.now() / 1000), s.id);
+  if ('warn_ms' in b || 'warn_loss' in b) db.prepare('UPDATE sensors SET warn_ms = ?, warn_loss = ? WHERE id = ?').run(num(b.warn_ms), num(b.warn_loss), s.id);
+  audit.log(req, 'sensor_changed', String(s.device_id), JSON.stringify(b).slice(0, 200));
+  res.json(monitor.forDevice(s.device_id));
+});
+app.delete('/api/monitor/sensors/:id', sec.requireUser, sec.requireAdmin, (req, res) => {
+  const s = db.prepare('SELECT * FROM sensors WHERE id = ?').get(Number(req.params.id));
+  if (!s) return res.status(404).json({ error: 'Sensor niet gevonden' });
+  // automatische ping-sensoren pauzeren i.p.v. verwijderen (anders komen ze terug)
+  if (s.origin === 'auto') db.prepare(`UPDATE sensors SET enabled = 0, origin = 'manual', state = 'paused' WHERE id = ?`).run(s.id);
+  else { db.prepare('DELETE FROM sensors WHERE id = ?').run(s.id); db.prepare('DELETE FROM mon_raw WHERE sensor_id = ?').run(s.id); db.prepare('DELETE FROM mon_hour WHERE sensor_id = ?').run(s.id); }
+  audit.log(req, 'sensor_removed', String(s.device_id), `${s.kind} ${s.target}`.trim());
+  res.json(monitor.forDevice(s.device_id));
+});
+app.post('/api/monitor/sensors/:id/check', sec.requireUser, sec.requireAdmin, wrap(async (req, res) => res.json(await monitor.checkNow(Number(req.params.id)))));
+
 app.get('/api/devices/:id/ports', sec.requireUser, wrap(async (req, res) => {
   const d = db.prepare('SELECT * FROM devices WHERE id = ?').get(Number(req.params.id));
   if (!d || d.type !== 'switch' || !d.serial) return res.status(404).json({ error: 'Geen switch met serienummer (synchroniseer eerst Aruba Central)' });
@@ -243,6 +284,7 @@ app.use(express.static(path.join(__dirname, '..', 'public'), { index: 'index.htm
 // ---------- start ----------
 setInterval(() => { sec.pruneSessions(); audit.prune(); }, 3600e3).unref();
 integrations.start();
+monitor.start();
 
 app.listen(PORT, () => {
   console.log(`TDmap ${VERSION} luistert op poort ${PORT}`);

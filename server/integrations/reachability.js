@@ -28,11 +28,14 @@ async function run() {
   const list = db.prepare(`SELECT id, type, ip, source_key, status_source, updated_at FROM devices WHERE ip IS NOT NULL AND ip != ''`).all()
     .filter((d) => /^[\w.-]+(:\d+)?$/.test(d.ip));
   const enabled = new Set(db.prepare('SELECT id FROM integrations WHERE enabled = 1').all().map((r) => r.id));
+  let monitored = new Set();
+  try { if (require('../settings').get('monitor_enabled')) monitored = new Set(db.prepare(`SELECT device_id FROM sensors WHERE kind = 'ping' AND enabled = 1`).all().map((r) => r.device_id)); } catch { /* tabel bestaat nog niet */ }
   let up = 0;
   for (let i = 0; i < list.length; i += 20) {
     await Promise.all(list.slice(i, i + 20).map(async (d) => {
       if (BETTER.includes(d.status_source) && enabled.has(d.status_source)) return;
       // toestellen uit een koppeling (bv. UniFi op een apart netwerk) krijgen hun status van die koppeling
+      if (monitored.has(d.id)) return; // ping-sensor van de monitoring bepaalt de status
       const src = String(d.source_key || '').split(':')[0];
       if (BETTER.includes(src) && enabled.has(src)) return;
       const port = await check(d);

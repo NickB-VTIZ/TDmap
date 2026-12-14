@@ -119,6 +119,17 @@ Volgorde van bronnen:
 
 Per gebruiker maximaal 4 livebeelden tegelijk; elk livebeeld stopt na 15 minuten.
 
+## Monitoring (PRTG / SmokePing)
+
+Knop **Monitoring** bovenaan: overzicht van alle sensoren met status (in orde, waarschuwing, niet bereikbaar, gepauzeerd), uptime en laatste metingen, plus de recente gebeurtenissen.
+
+- **Ping-sensoren** komen automatisch voor de types in *Instellingen › Algemeen › Monitoring automatisch voor types* (standaard Shelly, Loxone, Modbus, SMA en switches). Toestellen op een apart netwerk (UniFi IoT) zet je zelf aan.
+- Elke meting stuurt 10 pings (SmokePing-stijl). De grafiek in het detailpaneel toont de spreiding als "rook", de mediaan als streepje in de kleur van het pakketverlies. Bereik: 3 u, 24 u, 7 d, 30 d, 1 jaar.
+- Per toestel kan je ook een **TCP-poort** (bv. 502 voor Modbus) of **HTTP(S)** bewaken, drempels aanpassen, pauzeren of meteen meten.
+- Na *x* mislukte metingen (standaard 3) wordt een sensor "niet bereikbaar". Met de koppeling **Meldingen** krijg je dan een bericht in Teams, Slack, Google Chat of ntfy.
+- Geschiedenis: elke meting 3 dagen, uurgemiddelden 400 dagen.
+- Ping in de container werkt zonder root dankzij `net.ipv4.ping_group_range` in `docker-compose.yml`. Lukt ICMP toch niet, dan meet TDmap met een TCP-verbinding.
+
 ## Barracuda instellen
 
 Alles in de **boxconfiguratie van de firewall in de Control Center**, telkens afsluiten met *Send Changes* en *Activate*.

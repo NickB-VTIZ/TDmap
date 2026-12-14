@@ -362,7 +362,7 @@
 
   // ---------- clients van een AP ----------
   const fmtBytes = (b) => (b >= 1e9 ? (b / 1e9).toFixed(1) + ' GB' : b >= 1e6 ? (b / 1e6).toFixed(1) + ' MB' : b >= 1e3 ? Math.round(b / 1e3) + ' kB' : (b || 0) + ' B');
-  const ago = (t) => { const s = Math.max(0, Math.round((Date.now() - t) / 1000)); return s < 60 ? `${s}s` : s < 3600 ? `${Math.round(s / 60)} min` : `${Math.round(s / 3600)} u`; };
+  const ago = (t) => { const s = Math.max(0, Math.round((Date.now() - t) / 1000)); return s < 60 ? `${s}s` : s < 3600 ? `${Math.round(s / 60)} min` : s < 172800 ? `${Math.round(s / 3600)} u` : `${Math.round(s / 86400)} d`; };
   async function loadClients(d) {
     state.clientsFor = d.id; state.openClient = null;
     try {
@@ -405,6 +405,184 @@
           : '<p class="muted small">Geen blokkeringen.</p>'}`;
     } catch (e) { box.innerHTML = `<p class="error small">${esc(e.message)}</p>`; }
   }
+
+
+  // ---------- monitoring (PRTG / SmokePing) ----------
+  const MSTATE = { up: ['In orde', '#2e9e57'], warning: ['Waarschuwing', '#f0a020'], down: ['Niet bereikbaar', '#e53935'], paused: ['Gepauzeerd', '#9aa5b1'], unknown: ['Onbekend', '#c3ccd5'] };
+  const sensorName = (s) => (s.kind === 'ping' ? 'Ping' : s.kind === 'tcp' ? `Poort ${s.target}` : s.target.replace(/^https?:\/\//, ''));
+  const fmtMs = (v) => (v == null ? "–" : v < 1 ? `${v.toFixed(2)} ms` : v < 10 ? `${v.toFixed(1)} ms` : `${Math.round(v)} ms`);
+  const fmtPct = (v) => (v == null ? '–' : `${v >= 99.95 ? 100 : v.toFixed(v >= 99 ? 2 : 1)} %`);
+  const lossColor = (p) => (p <= 0 ? '#2e9e57' : p <= 5 ? '#00a3d9' : p <= 10 ? '#1e5bd6' : p <= 20 ? '#8e44ad' : p < 100 ? '#e67e22' : '#e53935');
+  const sinceTxt = (t) => (t ? ago(t * 1000) : '–');
+  const mDot = (st) => `<span class="mdot" style="background:${(MSTATE[st] || MSTATE.unknown)[1]}"></span>`;
+
+  // SmokePing-grafiek: rook = spreiding (min–max, p10–p90, p25–p75), streepje = mediaan gekleurd volgens verlies
+  function drawSmoke(cv, hist) {
+    const dpr = window.devicePixelRatio || 1;
+    const W = cv.clientWidth, H = cv.clientHeight;
+    cv.width = W * dpr; cv.height = H * dpr;
+    const g = cv.getContext('2d'); g.scale(dpr, dpr);
+    g.clearRect(0, 0, W, H);
+    const L = 44, R = 8, T = 8, B = 20, w = W - L - R, h = H - T - B;
+    const pts = hist.points || [];
+    const vals = pts.filter((p) => p.p90 != null).map((p) => p.p90).sort((a, b) => a - b);
+    let ymax = vals.length ? vals[Math.floor(vals.length * 0.95)] * 1.6 : 1;
+    ymax = Math.max(ymax, Math.max(0, ...pts.map((p) => p.p50 || 0)) * 1.15, 0.5);
+    const nice = [0.5, 1, 2, 5, 10, 20, 25, 50, 100, 200, 250, 500, 1000, 2000, 5000];
+    const step = nice.find((s) => ymax / s <= 5) || 5000;
+    ymax = Math.ceil(ymax / step) * step;
+    const X = (t) => L + ((t - hist.from) / (hist.to - hist.from)) * w;
+    const Y = (v) => T + h - (Math.min(v, ymax) / ymax) * h;
+    g.font = '10px system-ui, sans-serif'; g.fillStyle = '#7b8794'; g.strokeStyle = '#e6ebf0'; g.lineWidth = 1;
+    for (let v = 0; v <= ymax + 1e-9; v += step) {
+      g.beginPath(); g.moveTo(L, Math.round(Y(v)) + 0.5); g.lineTo(L + w, Math.round(Y(v)) + 0.5); g.stroke();
+      g.textAlign = 'right'; g.fillText(v < 10 ? `${v} ms` : `${Math.round(v)} ms`, L - 4, Y(v) + 3);
+    }
+    const span = hist.to - hist.from;
+    g.textAlign = 'center';
+    for (let i = 0; i <= 5; i++) {
+      const t = hist.from + (span * i) / 5;
+      const dt = new Date(t * 1000);
+      const lbl = span <= 86400 ? dt.toLocaleTimeString('nl-BE', { hour: '2-digit', minute: '2-digit' }) : dt.toLocaleDateString('nl-BE', { day: '2-digit', month: '2-digit' });
+      g.fillText(lbl, Math.min(L + w - 14, Math.max(L + 14, X(t))), H - 5);
+    }
+    const bw = Math.max(1, (hist.bucket / span) * w);
+    for (const p of pts) {
+      const x = X(p.t), loss = p.n ? (p.lost / p.n) * 100 : 100;
+      if (p.p50 == null) { g.fillStyle = 'rgba(229,57,53,.18)'; g.fillRect(x, T, bw, h); continue; }
+      g.fillStyle = 'rgba(40,52,64,.10)'; g.fillRect(x, Y(p.max), bw, Math.max(1, Y(p.min) - Y(p.max)));
+      g.fillStyle = 'rgba(40,52,64,.16)'; g.fillRect(x, Y(p.p90), bw, Math.max(1, Y(p.p10) - Y(p.p90)));
+      g.fillStyle = 'rgba(40,52,64,.26)'; g.fillRect(x, Y(p.p75), bw, Math.max(1, Y(p.p25) - Y(p.p75)));
+      g.fillStyle = lossColor(loss); g.fillRect(x, Y(p.p50) - 1, Math.max(bw, 2), 2.5);
+      if (loss > 0) { g.fillRect(x, T + h - 3, Math.max(bw, 2), 3); }
+    }
+    g.strokeStyle = '#c3ccd5'; g.strokeRect(L + 0.5, T + 0.5, w, h);
+    cv._hit = { pts, X, L, w, bw };
+  }
+  function smokeHover(cv, tip) {
+    cv.onmousemove = (e) => {
+      const hit = cv._hit; if (!hit) return;
+      const r = cv.getBoundingClientRect(), x = e.clientX - r.left;
+      const p = hit.pts.reduce((best, q) => (Math.abs(hit.X(q.t) + hit.bw / 2 - x) < Math.abs(hit.X(best?.t ?? 0) + hit.bw / 2 - x) ? q : best), null);
+      if (!p || x < hit.L) { tip.classList.add('hidden'); return; }
+      const loss = p.n ? Math.round((p.lost / p.n) * 100) : 100;
+      tip.innerHTML = `<b>${new Date(p.t * 1000).toLocaleString('nl-BE', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })}</b><br>mediaan ${fmtMs(p.p50)} · min ${fmtMs(p.min)} · max ${fmtMs(p.max)}<br><span style="color:${lossColor(loss)}">verlies ${loss} %</span>`;
+      tip.style.left = `${Math.min(r.width - 170, Math.max(0, x + 10))}px`; tip.classList.remove('hidden');
+    };
+    cv.onmouseleave = () => tip.classList.add('hidden');
+  }
+  function drawSpark(cv, pts) {
+    const dpr = window.devicePixelRatio || 1, W = cv.clientWidth, H = cv.clientHeight;
+    cv.width = W * dpr; cv.height = H * dpr;
+    const g = cv.getContext('2d'); g.scale(dpr, dpr);
+    const vals = pts.map((p) => p.p50).filter((v) => v != null);
+    const max = Math.max(1, ...vals) * 1.2;
+    const bw = W / Math.max(pts.length, 1);
+    pts.forEach((p, i) => {
+      const loss = p.n ? (p.lost / p.n) * 100 : 100;
+      if (p.p50 == null) { g.fillStyle = '#e53935'; g.fillRect(i * bw, 0, Math.max(1, bw - 1), H); return; }
+      const y = H - (p.p50 / max) * (H - 2);
+      g.fillStyle = loss > 0 ? lossColor(loss) : '#9fb3c8';
+      g.fillRect(i * bw, y, Math.max(1, bw - 1), H - y);
+    });
+  }
+
+  // --- in het detailpaneel ---
+  async function loadMon(d, sel) {
+    state.mon = { id: d.id, sensors: null, sel: sel ?? state.mon?.sel, range: state.mon?.id === d.id ? state.mon.range : '24h', hist: null };
+    try {
+      state.mon.sensors = await api('GET', `/api/devices/${d.id}/sensors`);
+      if (!state.mon.sensors.some((s) => s.id === state.mon.sel)) state.mon.sel = (state.mon.sensors.find((s) => s.kind === 'ping') || state.mon.sensors[0])?.id;
+      if (state.mon.sel) state.mon.hist = await api('GET', `/api/monitor/sensors/${state.mon.sel}/history?range=${state.mon.range}`);
+    } catch (e) { state.mon.error = e.message; }
+    if (state.selected === d.id) renderMon();
+  }
+  function renderMon() {
+    const m = state.mon, box = $('monWrap');
+    if (!box || !m) return;
+    const adm = isAdmin();
+    if (m.error) { box.innerHTML = `<h2 class="sub">Monitoring</h2><p class="error small">${esc(m.error)}</p>`; return; }
+    if (!m.sensors) { box.innerHTML = '<h2 class="sub">Monitoring</h2><p class="muted small">Laden…</p>'; return; }
+    const sel = m.sensors.find((s) => s.id === m.sel);
+    box.innerHTML = `<h2 class="sub">Monitoring</h2>
+      ${m.sensors.length ? `<div class="sensors">${m.sensors.map((s) => `<button class="sensor ${s.id === m.sel ? 'on' : ''}" data-s="${s.id}">${mDot(s.state)}<span class="sn">${esc(sensorName(s))}</span>
+        <span class="sv">${s.kind === 'http' || s.kind === 'tcp' || s.kind === 'ping' ? fmtMs(s.value) : ''}</span><span class="su" title="uptime 24 u">${fmtPct(s.uptime24)}</span></button>`).join('')}</div>` : `<p class="muted small">Dit toestel wordt niet bewaakt.</p>`}
+      ${sel ? `<div class="smoke-head"><span>${mDot(sel.state)}<b>${esc((MSTATE[sel.state] || MSTATE.unknown)[0])}</b> <span class="muted small">${esc(sel.message || '')} · sinds ${sinceTxt(sel.state_since)}${sel.method ? ` · ${esc(sel.method)}` : ''}</span></span>
+        <span class="chips small">${['3h', '24h', '7d', '30d', '1y'].map((r) => `<button class="chip ${m.range === r ? 'on' : ''}" data-r="${r}">${r.replace('h', ' u').replace('d', ' d').replace('1y', '1 jaar')}</button>`).join('')}</span></div>
+        <div class="smoke"><canvas id="smokeCv"></canvas><div class="smoke-tip hidden" id="smokeTip"></div></div>
+        <div class="smoke-legend"><span>Uptime 24 u <b>${fmtPct(sel.uptime24)}</b></span><span>30 d <b>${fmtPct(sel.uptime30)}</b></span>
+          <span class="muted">verlies:</span>${[[0, '0'], [5, '≤5'], [10, '≤10'], [20, '≤20'], [50, '<100'], [100, '100']].map(([p, l]) => `<i style="background:${lossColor(p)}"></i>${l}`).join(' ')}%</div>
+        ${adm ? `<div class="row sensor-tools"><button class="ghost small" id="sNow">Nu meten</button><button class="ghost small" id="sPause">${sel.enabled ? 'Pauzeren' : 'Hervatten'}</button>
+          <button class="ghost small" id="sLimits">Drempels</button><button class="ghost small danger-text" id="sDel">${sel.origin === 'auto' ? 'Niet bewaken' : 'Verwijderen'}</button></div>` : ''}` : ''}
+      ${adm ? `<details class="addsensor"><summary>+ Sensor toevoegen</summary>
+        <form id="sAdd" class="row"><select name="kind"><option value="ping">Ping (SmokePing)</option><option value="tcp">TCP-poort</option><option value="http">HTTP(S)</option></select>
+        <input name="target" placeholder="poort of https://…" style="flex:1"><button class="primary small">Toevoegen</button></form></details>` : ''}`;
+    box.querySelectorAll('[data-s]').forEach((b) => { b.onclick = async () => { m.sel = Number(b.dataset.s); m.hist = null; renderMon(); m.hist = await api('GET', `/api/monitor/sensors/${m.sel}/history?range=${m.range}`); renderMon(); }; });
+    box.querySelectorAll('[data-r]').forEach((b) => { b.onclick = async () => { m.range = b.dataset.r; m.hist = await api('GET', `/api/monitor/sensors/${m.sel}/history?range=${m.range}`); renderMon(); }; });
+    if ($('smokeCv')) {
+      if (m.hist) { drawSmoke($('smokeCv'), m.hist); smokeHover($('smokeCv'), $('smokeTip')); }
+      if (m.hist && !m.hist.points.length) $('smokeTip').outerHTML = '<div class="smoke-empty muted small">Nog geen metingen in deze periode.</div>';
+    }
+    const reload = (list) => { m.sensors = list; loadMon({ id: m.id }, m.sel); };
+    if ($('sNow')) $('sNow').onclick = async () => { $('sNow').textContent = 'Meten…'; try { await api('POST', `/api/monitor/sensors/${m.sel}/check`); } catch (e) { toast(e.message); } loadMon({ id: m.id }, m.sel); };
+    if ($('sPause')) $('sPause').onclick = async () => reload(await api('PATCH', `/api/monitor/sensors/${m.sel}`, { enabled: !sel.enabled }));
+    if ($('sDel')) $('sDel').onclick = async () => { if (!confirm(sel.origin === 'auto' ? 'Dit toestel niet meer bewaken?' : 'Sensor en zijn geschiedenis verwijderen?')) return; reload(await api('DELETE', `/api/monitor/sensors/${m.sel}`)); };
+    if ($('sLimits')) $('sLimits').onclick = async () => {
+      const ms = prompt('Waarschuwing vanaf mediaan (ms). Leeg = algemene instelling.', sel.warn_ms ?? ''); if (ms === null) return;
+      const loss = prompt('Waarschuwing vanaf pakketverlies (%). Leeg = algemene instelling.', sel.warn_loss ?? ''); if (loss === null) return;
+      reload(await api('PATCH', `/api/monitor/sensors/${m.sel}`, { warn_ms: ms, warn_loss: loss }));
+    };
+    if ($('sAdd')) $('sAdd').onsubmit = async (e) => {
+      e.preventDefault();
+      const b = Object.fromEntries(new FormData(e.target));
+      try { const list = await api('POST', `/api/devices/${m.id}/sensors`, b); m.sel = list[list.length - 1]?.id; reload(list); } catch (err) { toast(err.message); }
+    };
+  }
+  setInterval(() => { if (state.mon && state.selected === state.mon.id && !$('detail').classList.contains('hidden') && !document.hidden) loadMon({ id: state.mon.id }, state.mon.sel); }, 60e3);
+
+  // --- overzicht ---
+  let monTimer = null, monData = null;
+  const monFilter = { q: '', states: new Set(['down', 'warning', 'unknown', 'up', 'paused']) };
+  async function openMonitor() {
+    $('monitor').classList.remove('hidden');
+    await refreshMonitor();
+    clearInterval(monTimer);
+    monTimer = setInterval(() => { if (!$('monitor').classList.contains('hidden') && !document.hidden) refreshMonitor(); }, 15e3);
+  }
+  async function refreshMonitor() {
+    try { monData = await api('GET', '/api/monitor'); } catch (e) { $('monTable').innerHTML = `<tr><td class="error">${esc(e.message)}</td></tr>`; return; }
+    updateMonBadge(monData.counts);
+    const c = monData.counts;
+    $('monTiles').innerHTML = ['down', 'warning', 'up', 'paused', 'unknown'].map((k) => `<button class="mtile ${monFilter.states.size === 1 && monFilter.states.has(k) ? 'on' : ''}" data-st="${k}" style="--c:${MSTATE[k][1]}"><b>${c[k] || 0}</b><span>${MSTATE[k][0]}</span></button>`).join('')
+      + `<span class="muted small mon-meta">${monData.enabled ? `elke ${monData.interval} s` : 'monitoring staat uit (Instellingen)'}${monData.icmp === false ? ' · ICMP niet toegestaan, TCP-ping gebruikt' : ''}</span>`;
+    $('monTiles').querySelectorAll('[data-st]').forEach((b) => { b.onclick = () => { const k = b.dataset.st; monFilter.states = monFilter.states.size === 1 && monFilter.states.has(k) ? new Set(Object.keys(MSTATE)) : new Set([k]); refreshMonitorView(); }; });
+    $('monSearch').oninput = (e) => { monFilter.q = e.target.value.trim().toLowerCase(); refreshMonitorView(); };
+    refreshMonitorView();
+    $('monEvents').innerHTML = monData.events.map((e) => `<li data-dev="${e.device_id}">${mDot(e.state)}<div><b>${esc(e.device_name || '?')}</b> <span class="muted small">${esc(e.kind ? sensorName(e) : '')}</span><br>
+      <span class="small">${esc((MSTATE[e.state] || MSTATE.unknown)[0])}${e.message ? ' · ' + esc(e.message) : ''}</span> <span class="muted small">${new Date(e.t * 1000).toLocaleString('nl-BE', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })}</span></div></li>`).join('') || '<li class="muted small">Nog geen gebeurtenissen.</li>';
+    $('monEvents').querySelectorAll('[data-dev]').forEach((li) => { li.onclick = () => { $('monitor').classList.add('hidden'); select(Number(li.dataset.dev)); }; });
+  }
+  function refreshMonitorView() {
+    if (!monData) return;
+    $('monTiles').querySelectorAll('[data-st]').forEach((b) => b.classList.toggle('on', monFilter.states.size === 1 && monFilter.states.has(b.dataset.st)));
+    const list = monData.sensors.filter((s) => monFilter.states.has(s.state) && (!monFilter.q || `${s.device_name} ${s.room_code || ''} ${s.ip || ''} ${s.gebouw || ''} ${sensorName(s)}`.toLowerCase().includes(monFilter.q)));
+    $('monTable').innerHTML = `<tr><th></th><th>Toestel</th><th>Sensor</th><th>Waarde</th><th>Verlies</th><th>Uptime 24 u</th><th>Laatste metingen</th><th>Sinds</th></tr>`
+      + list.map((s) => `<tr data-dev="${s.device_id}" class="mrow-${s.state}"><td>${mDot(s.state)}</td><td><b>${esc(s.device_name)}</b><br><span class="muted small">${esc([TYPES[s.device_type]?.one, s.room_code, s.ip].filter(Boolean).join(' · '))}</span></td>
+        <td>${esc(sensorName(s))}<br><span class="muted small">${esc(s.message || (MSTATE[s.state] || MSTATE.unknown)[0])}</span></td><td>${fmtMs(s.value)}</td>
+        <td style="color:${s.loss ? lossColor(s.loss) : 'inherit'}">${s.loss == null ? '–' : Math.round(s.loss) + ' %'}</td><td>${fmtPct(s.uptime24)}</td>
+        <td><canvas class="spark" data-sp="${s.id}"></canvas></td><td class="muted small">${sinceTxt(s.state_since)}</td></tr>`).join('')
+      + (list.length ? '' : '<tr><td colspan="8" class="muted">Geen sensoren voor deze filter. Sensoren komen automatisch voor de types in Instellingen › Algemeen, of voeg ze toe bij een toestel.</td></tr>');
+    const byId = new Map(monData.sensors.map((s) => [s.id, s]));
+    $('monTable').querySelectorAll('canvas[data-sp]').forEach((cv) => drawSpark(cv, byId.get(Number(cv.dataset.sp)).spark));
+    $('monTable').querySelectorAll('tr[data-dev]').forEach((tr) => { tr.onclick = () => { $('monitor').classList.add('hidden'); clearInterval(monTimer); select(Number(tr.dataset.dev)); }; });
+  }
+  function updateMonBadge(c) {
+    const n = (c.down || 0), w = (c.warning || 0);
+    $('monBadge').textContent = n || w || '';
+    $('monBadge').className = `mbadge ${n ? 'down' : w ? 'warn' : 'hidden'}`;
+  }
+  async function pollMonBadge() { try { if (!document.hidden) updateMonBadge((await api('GET', '/api/monitor')).counts); } catch { /* stil */ } }
+  setInterval(pollMonBadge, 60e3); setTimeout(pollMonBadge, 3000);
 
   function renderAll() {
     renderHeat();
@@ -578,6 +756,7 @@
       <div class="row"><span class="pill">${stDot(d.status)}${esc(STATUS[d.status] || 'Onbekend')}${d.status_detail ? ' · ' + esc(d.status_detail) : ''}</span>
         ${d.status_source ? `<span class="muted small">via ${esc(d.status_source)}${d.last_seen ? ', gezien ' + esc(fmtTime(d.last_seen)) : ''}</span>` : ''}</div>
       ${['ap', 'switch'].includes(d.type) ? `<div id="liveWrap">${liveBlock(d)}</div>` : ''}
+      ${d.ip ? '<div id="monWrap"></div>' : ''}
       ${d.type === 'ap' ? `<div id="clientsWrap">${keepClients || '<p class="muted small">Clients laden…</p>'}</div>` : ''}
       ${d.auto_placed ? `<div class="note">Automatisch geplaatst op basis van de locatie in Excel. Klopt de plek?${isAdmin() ? ' Bevestig of versleep in Bewerken.' : ''}</div>` : ''}
       <dl>${rows}${extra}</dl>
@@ -600,6 +779,7 @@
     $('detail').classList.remove('hidden');
     $('detailBody').querySelectorAll('ul.links [data-dev]').forEach((c) => { c.onclick = () => select(Number(c.dataset.dev)); });
     if (d.type === 'ap') { if (keepClients) bindClients(d); else loadClients(d); }
+    if (d.ip) { if (keepExtras && state.mon?.id === d.id) renderMon(); else loadMon(d); }
     if ($('aLive')) {
       $('aLive').onclick = () => (state.liveCam === d.id ? stopLive() || ($('aLive').textContent = 'Livebeeld') : startLive(d));
       if (!keepExtras) startLive(d);
@@ -831,6 +1011,8 @@
 
   // ---------- patchkasten ----------
   $('racksBtn').onclick = () => openRacks();
+  $('monBtn').onclick = () => openMonitor();
+  $('monClose').onclick = () => { $('monitor').classList.add('hidden'); clearInterval(monTimer); };
   $('racksClose').onclick = () => $('racks').classList.add('hidden');
   let racksCache = null, rackShown = null;
   async function openRacks(focusId) {
