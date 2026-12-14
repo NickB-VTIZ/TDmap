@@ -1,0 +1,32 @@
+# Wijzigingen
+
+## [0.13.0]
+- Versiebeheer via het app dashboard: elke nieuwe versie wordt automatisch een GitHub Release met een eigen image (`ghcr.io/nickb-vtiz/tdmap:<versie>`).
+- `docker-compose.yml`: service heet nu `app` en volgt `APP_VERSION` uit `.env`.
+- Bij een versiewissel maakt TDmap eerst een kopie van de database in `data/backups/` (laatste 5).
+
+## [0.12.0]
+- Entra-export (CSV) inlezen: eigenaar, model en compliance per laptop bij de clients van een AP.
+- Zoeken op persoon of laptop in de zoekbalk, met het AP waarop die nu verbonden is.
+
+## [0.11.0]
+- Monitoring in PRTG/SmokePing-stijl: ping-, TCP- en HTTP-sensoren, grafieken tot 1 jaar, uptime en gebeurtenissen.
+- Meldingen via webhook (Teams, Slack/Google Chat, ntfy).
+
+## [0.10.1]
+- UniFi: status niet meer overschreven door de TCP-test; clients gekoppeld via AP-MAC.
+
+## [0.10.0]
+- Livebeeld van camera's via Surveillance Station of rechtstreeks op de camera.
+
+## [0.9.0]
+- UniFi-koppeling (IoT-netwerk) en clients per AP met verkeer en blokkeringen.
+
+## [0.8.0]
+- Verbindingslijnen op de kaart, poortkleuren per rol/VLAN en rackbeheer.
+
+## [0.7.1]
+- Aruba New Central v1 voor live poorten; Excel- en Aruba-switches samengevoegd op IP.
+
+## [0.7.0]
+- Lichte interface, clients op AP's, grootverbruikers op de kaart, patchkasten.

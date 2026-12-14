@@ -138,6 +138,21 @@ Knop **Monitoring** bovenaan: overzicht van alle sensoren met status (in orde, w
 TDmap koppelt de hostnaam van een client (Aruba/UniFi) aan de eigenaar, het model, het besturingssysteem en de compliance. Je ziet dat bij de clients van een AP. In de zoekbalk vind je ook personen en laptops, met het AP waarop ze nu verbonden zijn.
 Na 7 dagen krijgen beheerders een herinnering om een nieuwe export in te lezen. Enkel beheerders zien namen; zoeken op een persoon komt in het audit log.
 
+## Versiebeheer via het app dashboard
+
+Elke push op `main` bouwt `ghcr.io/nickb-vtiz/tdmap:latest`. Staat er in `package.json` een nieuwe versie, dan bouwt de workflow ook `:<versie>` en maakt hij de GitHub Release `v<versie>` (met de notities uit `CHANGELOG.md`).
+Het app dashboard toont die releases: **Bijwerken** of **Versies…** om terug te rollen. Bij elke wissel zet het dashboard `APP_VERSION` in `.env`, en TDmap bewaart eerst een kopie van de database in `data/backups/`.
+
+Eenmalig op de NAS (de service heet nu `app`):
+```bash
+cd /volume1/docker/tdmap
+sudo docker compose down
+git pull --ff-only origin main
+echo "APP_VERSION=0.13.0" >> .env
+sudo docker compose pull && sudo docker compose up -d
+```
+In het app dashboard bij TDmap: *GitHub repo URL* `https://github.com/NickB-VTIZ/TDmap.git`, pad `/volume1/docker/tdmap`, container `tdmap`.
+
 ## Barracuda instellen
 
 Alles in de **boxconfiguratie van de firewall in de Control Center**, telkens afsluiten met *Send Changes* en *Activate*.

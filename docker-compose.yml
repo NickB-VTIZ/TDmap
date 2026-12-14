@@ -1,6 +1,7 @@
 services:
-  tdmap:
-    image: ghcr.io/nickb-vtiz/tdmap:latest
+  # Service heet "app" zoals bij de andere apps: het app dashboard wisselt versies met APP_VERSION in .env
+  app:
+    image: ghcr.io/nickb-vtiz/tdmap:${APP_VERSION:-latest}
     build: .
     container_name: tdmap
     restart: unless-stopped

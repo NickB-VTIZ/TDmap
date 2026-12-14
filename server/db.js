@@ -3,7 +3,7 @@
 const path = require('path');
 const fs = require('fs');
 const Database = require('better-sqlite3-multiple-ciphers');
-const { DATA_DIR, DB_KEY } = require('./config');
+const { DATA_DIR, DB_KEY, VERSION } = require('./config');
 
 const FILE = path.join(DATA_DIR, 'tdmap.db');
 const HEX = DB_KEY.toString('hex');
@@ -23,6 +23,25 @@ if (isPlaintext(FILE)) {
   plain.close();
   console.log('Bestaande database is nu versleuteld.');
 }
+
+// Versiewissel (app dashboard): eerst een kopie van de (versleutelde) database maken, max. 5 bewaren
+(function backupOnVersionChange() {
+  const mark = path.join(DATA_DIR, '.version');
+  const prev = fs.existsSync(mark) ? fs.readFileSync(mark, 'utf8').trim() : null;
+  if (prev === VERSION || !fs.existsSync(FILE)) { if (!prev) fs.writeFileSync(mark, VERSION); return; }
+  try {
+    const dir = path.join(DATA_DIR, 'backups');
+    fs.mkdirSync(dir, { recursive: true });
+    const stamp = new Date().toISOString().slice(0, 16).replace(/[:T]/g, '-');
+    const base = path.join(dir, `tdmap-v${prev || 'onbekend'}-${stamp}.db`);
+    fs.copyFileSync(FILE, base);
+    for (const ext of ['-wal', '-shm']) if (fs.existsSync(FILE + ext)) fs.copyFileSync(FILE + ext, base + ext);
+    const old = fs.readdirSync(dir).filter((f) => /^tdmap-v.*\.db$/.test(f)).sort((a, b) => fs.statSync(path.join(dir, b)).mtimeMs - fs.statSync(path.join(dir, a)).mtimeMs);
+    for (const f of old.slice(5)) for (const ext of ['', '-wal', '-shm']) fs.rmSync(path.join(dir, f + ext), { force: true });
+    console.log(`Versie ${prev} → ${VERSION}: kopie van de database in data/backups/`);
+  } catch (e) { console.warn('Back-up bij versiewissel mislukt:', e.message); }
+  fs.writeFileSync(mark, VERSION);
+})();
 
 const db = new Database(FILE);
 db.pragma("cipher = 'sqlcipher'");
