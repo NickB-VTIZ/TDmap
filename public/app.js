@@ -5,7 +5,7 @@
   const TYPES = {
     camera: { label: "Camera's", one: 'Camera', color: 'var(--t-camera)', icon: '<path d="M4 7h3l2-2h6l2 2h3v12H4z" fill="none" stroke="currentColor" stroke-width="2.2"/><circle cx="12" cy="13" r="3.5" fill="none" stroke="currentColor" stroke-width="2.2"/>' },
     ap: { label: "AP's", one: 'Access point', color: 'var(--t-ap)', icon: '<path d="M5 9a10 10 0 0 1 14 0M8 12.5a5.5 5.5 0 0 1 8 0" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/><circle cx="12" cy="17" r="2.2" fill="currentColor"/>' },
-    switch: { label: 'Switches', one: 'Switch', color: 'var(--t-switch)', icon: '<rect x="3" y="8" width="18" height="8" rx="1.5" fill="none" stroke="currentColor" stroke-width="2.2"/><path d="M7 12h.01M11 12h.01M15 12h.01" stroke="currentColor" stroke-width="2.8" stroke-linecap="round"/>' },
+    switch: { label: 'Racks & switches', one: 'Switch', color: 'var(--t-switch)', icon: '<rect x="3" y="8" width="18" height="8" rx="1.5" fill="none" stroke="currentColor" stroke-width="2.2"/><path d="M7 12h.01M11 12h.01M15 12h.01" stroke="currentColor" stroke-width="2.8" stroke-linecap="round"/>' },
     shelly: { label: 'Shelly', one: 'Shelly', color: 'var(--t-shelly)', icon: '<path d="M13 3 5 14h6l-1 7 8-11h-6z" fill="currentColor"/>' },
     loxone: { label: 'Loxone', one: 'Loxone', color: 'var(--t-loxone)', icon: '<path d="M4 11 12 4l8 7v9H4z" fill="none" stroke="currentColor" stroke-width="2.2"/><rect x="10" y="14" width="4" height="6" fill="currentColor"/>' },
     modbus: { label: 'Modbus', one: 'Modbus-toestel', color: 'var(--t-modbus)', icon: '<path d="M4 18a8 8 0 1 1 16 0" fill="none" stroke="currentColor" stroke-width="2.2"/><path d="M12 18l4-6" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/>' },
@@ -143,7 +143,8 @@
     renderHeat();
     for (const [id, m] of state.markers) {
       const d = state.devices.find((x) => x.id === id);
-      if (d && ['ap', 'switch'].includes(d.type)) m.setIcon(markerIcon(d));
+      if (d && inRackOnMap(d)) { const r = state.rackOf.get(d.id); m.setIcon(rackIcon(r)); m.setTooltipContent(rackTip(r)); }
+      else if (d && ['ap', 'switch'].includes(d.type)) m.setIcon(markerIcon(d));
     }
     const sel = state.devices.find((x) => x.id === state.selected);
     if (sel && ['ap', 'switch'].includes(sel.type) && $('liveWrap')) $('liveWrap').innerHTML = liveBlock(sel);
@@ -186,8 +187,11 @@
     el.addEventListener('dragover', (e) => { if (state.editing) e.preventDefault(); });
     el.addEventListener('drop', async (e) => {
       e.preventDefault();
-      const id = Number(e.dataTransfer.getData('text/plain'));
-      if (id && state.editing) await moveDevice(id, fromLL(map.mouseEventToLatLng(e)));
+      const data = e.dataTransfer.getData('text/plain');
+      if (!state.editing) return;
+      if (data.startsWith('rack:')) return moveRack(data.slice(5), fromLL(map.mouseEventToLatLng(e)));
+      const id = Number(data);
+      if (id) await moveDevice(id, fromLL(map.mouseEventToLatLng(e)));
     });
   }
 
@@ -222,7 +226,7 @@
     heatLayer.clearLayers();
     state.rank = new Map();
     const t = state.traffic.devices || {};
-    const here = state.devices.filter((d) => d.x != null && d.floor_id === state.floor?.id && t[d.id]?.bps > 0 && state.visible.has(d.type))
+    const here = state.devices.filter((d) => posOf(d)?.floor_id === state.floor?.id && t[d.id]?.bps > 0 && state.visible.has(d.type))
       .map((d) => ({ d, bps: t[d.id].bps })).sort((a, b) => b.bps - a.bps);
     here.slice(0, 8).forEach((r, i) => state.rank.set(r.d.id, i + 1));
     $('heatLegend').classList.toggle('hidden', !state.traffic.updated);
@@ -231,8 +235,9 @@
     for (const { d, bps } of here) {
       const share = Math.sqrt(bps / max);
       const col = getComputedStyle(document.documentElement).getPropertyValue(bps >= 50e6 ? '--bad' : bps >= 10e6 ? '--warn' : '--ok').trim();
-      L.circle(toLL(d.x, d.y), { radius: 70 + 380 * share, stroke: false, fillColor: col, fillOpacity: 0.10 + 0.14 * share, interactive: false }).addTo(heatLayer);
-      L.circle(toLL(d.x, d.y), { radius: 30 + 150 * share, stroke: false, fillColor: col, fillOpacity: 0.18 + 0.2 * share, interactive: false }).addTo(heatLayer);
+      const p = posOf(d);
+      L.circle(toLL(p.x, p.y), { radius: 70 + 380 * share, stroke: false, fillColor: col, fillOpacity: 0.10 + 0.14 * share, interactive: false }).addTo(heatLayer);
+      L.circle(toLL(p.x, p.y), { radius: 30 + 150 * share, stroke: false, fillColor: col, fillOpacity: 0.18 + 0.2 * share, interactive: false }).addTo(heatLayer);
     }
   }
 
@@ -323,6 +328,7 @@
   // ---------- verbindingen ----------
   async function loadLinks() {
     try { const r = await api('GET', '/api/links'); state.links = r.links || []; learnVlans(r.vlanRollen); } catch { state.links = []; }
+    await loadRackMap();
   }
   const byId = (id) => state.devices.find((d) => d.id === id);
   function renderLinks() {
@@ -332,13 +338,16 @@
     const sel = state.selected;
     for (const l of state.links) {
       const a = byId(l.from), b = byId(l.to);
-      if (!a || !b || a.x == null || b.x == null || a.floor_id !== state.floor.id || b.floor_id !== state.floor.id) continue;
+      const pa = a && posOf(a), pb = b && posOf(b);
+      if (!pa || !pb || pa.floor_id !== state.floor.id || pb.floor_id !== state.floor.id) continue;
+      if (Math.abs(pa.x - pb.x) < 1 && Math.abs(pa.y - pb.y) < 1) continue; // twee switches in hetzelfde rack
       if (!state.visible.has(a.type) || !state.visible.has(b.type) || state.hiddenNets.has(netOf(a)) || state.hiddenNets.has(netOf(b))) continue;
-      const hit = sel && (sel === a.id || sel === b.id);
+      const selRackIds = state.selRack ? new Set(state.rackMap.find((r) => r.rack === state.selRack)?.switches || []) : null;
+      const hit = sel ? (sel === a.id || sel === b.id) : selRackIds ? selRackIds.has(a.id) || selRackIds.has(b.id) : false;
       const role = l.kind === 'uplink' ? 'uplink' : typeRole(l.kind);
       const color = (ROLES[role] || ROLES.overig).color;
-      L.polyline([toLL(a.x, a.y), toLL(b.x, b.y)], {
-        pane: 'links', color, weight: hit ? 4 : role === 'uplink' ? 3 : 2, opacity: sel ? (hit ? 0.95 : 0.12) : 0.55,
+      L.polyline([toLL(pa.x, pa.y), toLL(pb.x, pb.y)], {
+        pane: 'links', color, weight: hit ? 4 : role === 'uplink' ? 3 : 2, opacity: sel || state.selRack ? (hit ? 0.95 : 0.12) : 0.55,
         dashArray: l.via.includes('live') ? null : '6 5', interactive: true,
       }).bindTooltip(`${esc(a.name)}${l.port ? ' poort ' + esc(l.port) : ''} → ${esc(b.name)}${l.via.includes('live') ? ' (live)' : ' (Excel)'}`, { sticky: true })
         .on('click', (e) => { L.DomEvent.stop(e); select(b.id === sel ? a.id : b.id); }).addTo(linkLayer);
@@ -680,6 +689,73 @@
   }
   setTimeout(checkEntraAge, 4000);
 
+  // ---------- racks op de kaart ----------
+  async function loadRackMap() {
+    try { state.rackMap = await api('GET', '/api/racks/map'); } catch { state.rackMap = []; }
+    state.rackOf = new Map();
+    for (const r of state.rackMap) for (const id of r.switches) state.rackOf.set(id, r);
+  }
+  // switch die in een geplaatst rack zit: niet zelf tekenen, het rack staat op de kaart
+  const inRackOnMap = (d) => d.type === 'switch' && !!state.rackOf?.get(d.id)?.pos;
+  // positie voor lijnen/verkeer: rack i.p.v. switch
+  function posOf(d) {
+    if (inRackOnMap(d)) { const p = state.rackOf.get(d.id).pos; return { floor_id: p.floor_id, x: p.x, y: p.y }; }
+    return d.x == null ? null : { floor_id: d.floor_id, x: d.x, y: d.y };
+  }
+  const RACK_SVG = '<svg viewBox="0 0 24 24" width="15" height="15"><rect x="5" y="2.5" width="14" height="19" rx="1.5" fill="none" stroke="currentColor" stroke-width="2"/><path d="M8 7h8M8 11h8M8 15h8" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>';
+  function rackState(r) {
+    const sws = r.switches.map(byId).filter(Boolean);
+    const st = sws.some((s) => s.status === 'offline') ? 'offline' : sws.some((s) => s.status === 'warning') ? 'warning' : sws.some((s) => s.status === 'online') ? 'online' : 'unknown';
+    return { sws, st };
+  }
+  function rackIcon(r) {
+    const { sws, st } = rackState(r);
+    const bps = sws.reduce((a, s) => a + (state.traffic.devices?.[s.id]?.bps || 0), 0);
+    const sel = sws.some((s) => s.id === state.selected) || state.selRack === r.rack;
+    const lbl = state.showLabels ? `<span class="lbl">${esc(r.rack)}</span>` : '';
+    return L.divIcon({ className: '', iconSize: [34, 34], iconAnchor: [17, 17],
+      html: `<div class="dev rackm ${sel ? 'sel' : ''} ${st === 'offline' ? 'offline' : ''} ${r.pos.placed ? '' : 'auto'}"><span class="core">${RACK_SVG}</span><span class="st st-${st}"></span>
+        <span class="cnt rk" title="${sws.length} switches">${sws.length}</span>${state.showTraffic && bps >= 1e5 ? `<span class="rate" style="--c:${rateColor(bps)}">${fmtRate(bps)}</span>` : ''}${lbl}</div>` });
+  }
+  function rackTip(r) {
+    const { sws } = rackState(r);
+    const rows = sws.map((s) => {
+      const live = s.extra?.live_ports || [];
+      const up = live.filter((p) => /up/i.test(p.status)).length;
+      const tot = live.length || s.extra?.poort_aantal || '';
+      const bps = state.traffic.devices?.[s.id]?.bps || 0;
+      return `<tr><td>${stDot(s.status)}</td><td><b>${esc(s.name)}</b><div class="sub">${esc([s.ip, s.model].filter(Boolean).join(' · '))}</div></td>
+        <td class="num">${tot ? `${up}/${tot}` : '–'}</td><td class="num">${clientCount(s) || ''}</td><td class="num">${bps ? fmtRate(bps) : ''}</td></tr>`;
+    }).join('');
+    return `<div class="rtip"><div class="rtip-h">${RACK_SVG}<b>${esc(r.rack)}</b><span>${esc([r.room_code && 'lokaal ' + r.room_code, r.note].filter(Boolean).join(' · '))}</span></div>
+      ${sws.length ? `<table><tr><th></th><th>Switch</th><th class="num">Poorten up</th><th class="num">Clients</th><th class="num">Verkeer</th></tr>${rows}</table>` : '<p>Geen switches</p>'}
+      <div class="rtip-f">${r.patch ? `${r.patch} patchpane${r.patch === 1 ? 'el' : 'len'} · ${r.patch_used}/${r.patch_ports} poorten gelabeld` : 'Geen patchpanelen'}${r.pos.placed ? '' : ' · plaats afgeleid'}</div>
+      <div class="rtip-f muted">Klik om het rack te openen</div></div>`;
+  }
+  function renderRacks() {
+    if (!state.rackMap) return;
+    for (const r of state.rackMap) {
+      if (!r.pos || r.pos.floor_id !== state.floor.id) continue;
+      const { sws, st } = rackState(r);
+      if (sws.length && !sws.some((s) => state.statusFilter.has(s.status in STATUS ? s.status : 'unknown'))) continue;
+      if (!sws.length && !state.statusFilter.has(st)) continue;
+      const m = L.marker(toLL(r.pos.x, r.pos.y), { icon: rackIcon(r), draggable: state.editing, riseOnHover: true, title: '' });
+      m.bindTooltip(rackTip(r), { direction: 'top', offset: [0, -18], className: 'rack-tt', opacity: 1 });
+      m.on('click', (e) => { L.DomEvent.stop(e); state.selRack = r.rack; openRacks(r.rack); });
+      m.on('dragend', () => moveRack(r.rack, fromLL(m.getLatLng())));
+      m.addTo(state.layers.switch);
+      for (const s of sws) state.markers.set(s.id, m);
+      r._marker = m;
+    }
+  }
+  async function moveRack(name, p) {
+    try {
+      await api('PUT', `/api/racks/${encodeURIComponent(name)}/position`, p ? { floor_id: state.floor.id, x: Math.round(p.x), y: Math.round(p.y) } : { x: null });
+      await loadRackMap(); renderAll();
+      toast(p ? `Rack ${name} geplaatst` : `Rack ${name} van de kaart gehaald`);
+    } catch (e) { toast(e.message); renderAll(); }
+  }
+
   function renderAll() {
     renderHeat();
     renderLinks();
@@ -689,6 +765,7 @@
       if (d.x == null || d.floor_id !== state.floor.id) continue;
       if (!state.statusFilter.has(d.status in STATUS ? d.status : 'unknown')) continue;
       if (state.hiddenNets.has(netOf(d))) continue;
+      if (inRackOnMap(d)) continue;
       const m = L.marker(toLL(d.x, d.y), { icon: markerIcon(d), draggable: state.editing, riseOnHover: true, title: d.name });
       m.bindTooltip(`${esc(d.name)} · ${esc(STATUS[d.status] || 'Onbekend')}`, { direction: 'top', offset: [0, -16] });
       m.on('click', (e) => { L.DomEvent.stop(e); select(d.id); });
@@ -696,6 +773,7 @@
       m.addTo(state.layers[d.type] || state.layers.overig);
       state.markers.set(d.id, m);
     }
+    renderRacks();
     for (const t of Object.keys(TYPES)) {
       if (state.visible.has(t)) map.addLayer(state.layers[t]); else map.removeLayer(state.layers[t]);
     }
@@ -728,13 +806,14 @@
   }
 
   function renderUnplaced() {
-    const list = state.devices.filter((d) => d.x == null);
-    $('unplacedCount').textContent = list.length;
-    $('unplacedSection').classList.toggle('hidden', !list.length);
-    $('unplaced').innerHTML = list.map((d) => `<li draggable="${state.editing}" data-id="${d.id}">${badge(d.type)}<div><div>${esc(d.name)}</div><div class="sub">${esc([d.gebouw && 'Blok ' + d.gebouw, d.locatie, d.switch_name && d.switch_name + ' p' + d.switch_port].filter(Boolean).join(' · '))}</div></div></li>`).join('');
+    const list = state.devices.filter((d) => d.x == null && !(d.type === 'switch' && state.rackOf?.get(d.id)));
+    const racks = (state.rackMap || []).filter((r) => !r.pos);
+    $('unplacedCount').textContent = list.length + racks.length;
+    $('unplacedSection').classList.toggle('hidden', !list.length && !racks.length);
+    $('unplaced').innerHTML = racks.map((r) => `<li draggable="${state.editing}" data-rack="${esc(r.rack)}"><span class="tbadge" style="background:var(--t-switch)">${RACK_SVG}</span><div><div>Rack ${esc(r.rack)}</div><div class="sub">${r.switches.length} switches · ${r.patch} patchpanelen</div></div></li>`).join('') + list.map((d) => `<li draggable="${state.editing}" data-id="${d.id}">${badge(d.type)}<div><div>${esc(d.name)}</div><div class="sub">${esc([d.gebouw && 'Blok ' + d.gebouw, d.locatie, d.switch_name && d.switch_name + ' p' + d.switch_port].filter(Boolean).join(' · '))}</div></div></li>`).join('');
     $('unplaced').querySelectorAll('li').forEach((li) => {
-      li.onclick = () => select(Number(li.dataset.id));
-      li.ondragstart = (e) => { e.dataTransfer.setData('text/plain', li.dataset.id); li.classList.add('dragging'); };
+      li.onclick = () => (li.dataset.rack ? openRacks(li.dataset.rack) : select(Number(li.dataset.id)));
+      li.ondragstart = (e) => { e.dataTransfer.setData('text/plain', li.dataset.rack ? 'rack:' + li.dataset.rack : li.dataset.id); li.classList.add('dragging'); };
       li.ondragend = () => li.classList.remove('dragging');
     });
   }
@@ -808,11 +887,13 @@
     state.selected = id;
     const d = state.devices.find((x) => x.id === id);
     if (!d) return;
-    if (d.x != null && d.floor_id && d.floor_id !== state.floor.id) showFloor(d.floor_id); else renderAll();
+    state.selRack = null;
+    const p = posOf(d);
+    if (p && p.floor_id && p.floor_id !== state.floor.id) showFloor(p.floor_id); else renderAll();
     showDevice(d);
-    if (d.x != null && d.floor_id === state.floor.id) {
+    if (p && p.floor_id === state.floor.id) {
       if (!state.visible.has(d.type)) { state.visible.add(d.type); renderAll(); }
-      map.flyTo(toLL(d.x, d.y), Math.max(map.getZoom(), -0.5), { duration: 0.5 });
+      map.flyTo(toLL(p.x, p.y), Math.max(map.getZoom(), -0.5), { duration: 0.5 });
     }
   }
 
@@ -1128,13 +1209,14 @@
   $('racksBtn').onclick = () => openRacks();
   $('monBtn').onclick = () => openMonitor();
   $('monClose').onclick = () => { $('monitor').classList.add('hidden'); clearInterval(monTimer); };
-  $('racksClose').onclick = () => $('racks').classList.add('hidden');
+  $('racksClose').onclick = async () => { $('racks').classList.add('hidden'); state.selRack = null; await loadRackMap(); renderAll(); };
   let racksCache = null, rackShown = null;
   async function openRacks(focusId) {
     $('racks').classList.remove('hidden');
     $('racksBody').innerHTML = '<p class="muted">Laden…</p>';
     try { racksCache = await api('GET', '/api/racks'); } catch (e) { $('racksBody').innerHTML = `<p class="error">${esc(e.message)}</p>`; return; }
-    const focusRack = focusId && racksCache.find((r) => r.switches.some((s) => s.id === focusId));
+    const focusRack = typeof focusId === 'string' ? racksCache.find((r) => r.rack === focusId) : focusId && racksCache.find((r) => r.switches.some((s) => s.id === focusId));
+    if (typeof focusId === 'string') focusId = null;
     rackShown = focusRack?.rack || (racksCache.some((r) => r.rack === rackShown) ? rackShown : racksCache[0]?.rack);
     $('rackTabs').innerHTML = racksCache.map((r) => `<button class="chip ${r.rack === rackShown ? 'on' : ''}" data-r="${esc(r.rack)}">${esc(r.rack)} <span class="n">${r.switches.length} sw · ${r.units.filter((u) => u.kind === 'patch').length} patch</span></button>`).join('')
       + (isAdmin() ? '<button class="chip" id="rackNew">+ Nieuw rack</button>' : '');
@@ -1248,7 +1330,7 @@
     const m = r.meta || {};
     $('racksBody').innerHTML = `
       ${adm ? `<div class="rack-tools">${r.unassigned ? '<span class="muted">Switches die nog in geen rack zitten. Open een rack en kies "Switch toevoegen".</span>'
-        : `<button class="primary" id="rkSw">+ Switch</button><button class="ghost" id="rkPp">+ Patchpaneel</button><button class="ghost" id="rkEd">Rack bewerken</button><button class="ghost" id="rkDel">Rack verwijderen</button>`}</div>` : ''}
+        : `<button class="primary" id="rkSw">+ Switch</button><button class="ghost" id="rkPp">+ Patchpaneel</button><button class="ghost" id="rkEd">Rack bewerken</button>${(state.rackMap || []).find((x) => x.rack === r.rack)?.pos?.placed ? '<button class="ghost" id="rkOff">Van de kaart halen</button>' : '<span class="muted small">Plaatsen: zet Bewerken aan en sleep het rack op de kaart (of uit "Nog te plaatsen").</span>'}<button class="ghost" id="rkDel">Rack verwijderen</button>`}</div>` : ''}
       <section class="cabinet"><h3>${esc(r.rack)} <span class="count">${r.units.length} eenheden${m.room_code ? ' · lokaal ' + esc(m.room_code) : ''}${m.note ? ' · ' + esc(m.note) : ''}</span></h3>
       ${r.units.map(unitHtml).join('') || '<p class="muted" style="padding:12px">Leeg rack. Voeg een switch of patchpaneel toe.</p>'}</section>
       ${roleLegend()}`;
@@ -1259,6 +1341,7 @@
       $('rkSw').onclick = () => addSwitchForm(r.rack);
       $('rkPp').onclick = () => patchForm(r.rack);
       $('rkEd').onclick = () => rackForm(r);
+      if ($('rkOff')) $('rkOff').onclick = () => { $('racks').classList.add('hidden'); moveRack(r.rack, null); };
       $('rkDel').onclick = async () => {
         if (!confirm(`Rack "${r.rack}" verwijderen? Switches gaan naar "Niet toegewezen", patchpanelen worden gewist.`)) return;
         try { await api('DELETE', `/api/racks/${encodeURIComponent(r.rack)}`); rackShown = null; state.devices = await api('GET', '/api/devices'); openRacks(); } catch (e) { toast(e.message); }

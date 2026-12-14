@@ -152,6 +152,7 @@ if (!cols('patchpanels').includes('manual')) db.exec('ALTER TABLE patchpanels AD
 db.exec(`CREATE TABLE IF NOT EXISTS racks (
   name TEXT PRIMARY KEY, room_code TEXT, units INTEGER DEFAULT 42, note TEXT, created_at TEXT DEFAULT CURRENT_TIMESTAMP
 )`);
+for (const [c, t] of [['floor_id', 'TEXT'], ['x', 'REAL'], ['y', 'REAL']]) if (!cols('racks').includes(c)) db.exec(`ALTER TABLE racks ADD COLUMN ${c} ${t}`);
 
 // Geheimen van koppelingen uit versie 0.2.0 omzetten naar de sleutel uit het masterwachtwoord
 {

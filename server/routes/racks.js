@@ -34,6 +34,39 @@ function overview() {
 
 router.get('/racks', sec.requireUser, (req, res) => res.json(overview()));
 
+// Racks op de kaart: eigen positie, anders afgeleid uit het lokaal van het rack of de geplaatste switches
+function mapView() {
+  const importer = require('../importer');
+  const floors = db.prepare('SELECT id FROM floors ORDER BY sort, id').all();
+  const idx = new Map(floors.map((f) => [f.id, importer.roomIndex(f.id)]));
+  return overview().filter((r) => !r.unassigned).map((r) => {
+    const m = r.meta || {};
+    let pos = m.x != null && m.floor_id ? { floor_id: m.floor_id, x: m.x, y: m.y, placed: true } : null;
+    if (!pos && m.room_code) {
+      for (const f of floors) { const room = importer.matchRoom(m.room_code, null, idx.get(f.id)); if (room) { pos = { floor_id: f.id, x: room.x, y: room.y + 14, placed: false }; break; } }
+    }
+    if (!pos) {
+      const placed = r.switches.filter((s) => s.x != null && s.floor_id);
+      if (placed.length) {
+        const f = placed[0].floor_id, same = placed.filter((s) => s.floor_id === f);
+        pos = { floor_id: f, x: same.reduce((a, s) => a + s.x, 0) / same.length, y: same.reduce((a, s) => a + s.y, 0) / same.length, placed: false };
+      }
+    }
+    if (!pos) {
+      const nm = String(r.rack).replace(/^rack\s+/i, '');
+      for (const f of floors) { const room = importer.matchRoom(nm, null, idx.get(f.id)); if (room) { pos = { floor_id: f.id, x: room.x, y: room.y + 14, placed: false }; break; } }
+    }
+    const patch = r.units.filter((u) => u.kind === 'patch');
+    return {
+      rack: r.rack, room_code: m.room_code || null, note: m.note || null, pos,
+      switches: r.switches.map((s) => s.id),
+      patch: patch.length, patch_ports: patch.reduce((a, p) => a + (p.ports || []).length, 0),
+      patch_used: patch.reduce((a, p) => a + (p.ports || []).filter((x) => x.label || x.label2).length, 0),
+    };
+  });
+}
+router.get('/racks/map', sec.requireUser, (req, res) => res.json(mapView()));
+
 const adm = [sec.requireUser, sec.requireAdmin];
 const nextSort = (rack) => {
   const a = db.prepare('SELECT MAX(sort) m FROM patchpanels WHERE rack = ?').get(rack).m ?? -1;
@@ -81,6 +114,19 @@ router.delete('/racks/:name', adm, (req, res) => {
   })();
   audit.log(req, 'rack_deleted', name);
   res.json({ ok: true });
+});
+
+// positie van een rack op de kaart (null = van de kaart halen)
+router.put('/racks/:name/position', adm, (req, res) => {
+  const name = req.params.name;
+  if (name === NONE) return bad(res, 'Dit is geen echt rack');
+  const b = req.body || {};
+  const off = b.x == null;
+  if (!off && !(Number.isFinite(Number(b.x)) && Number.isFinite(Number(b.y)) && db.prepare('SELECT 1 FROM floors WHERE id = ?').get(b.floor_id))) return bad(res, 'Ongeldige positie');
+  db.prepare('INSERT INTO racks (name) VALUES (?) ON CONFLICT(name) DO NOTHING').run(name);
+  db.prepare('UPDATE racks SET floor_id = ?, x = ?, y = ? WHERE name = ?').run(off ? null : b.floor_id, off ? null : Math.round(b.x), off ? null : Math.round(b.y), name);
+  audit.log(req, 'rack_geplaatst', name, off ? 'van de kaart' : `${b.floor_id} ${Math.round(b.x)},${Math.round(b.y)}`);
+  res.json(mapView().find((r) => r.rack === name) || null);
 });
 
 // switch in rack plaatsen (of weghalen met rack = null)

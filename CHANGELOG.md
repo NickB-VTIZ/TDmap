@@ -1,5 +1,10 @@
 # Wijzigingen
 
+## [0.16.0]
+- Racks op de kaart in plaats van losse switches. Met de muis erover zie je de inhoud: switches met status, poorten up, clients en verkeer, plus de patchpanelen. Klik om het rack te openen.
+- Positie van een rack: zelf slepen in Bewerken, anders afgeleid uit het lokaal van het rack, de geplaatste switches of de racknaam (gestreepte rand = afgeleid).
+- Verbindingslijnen en verkeer van switches vertrekken nu vanaf het rack. Racks zonder plaats staan bij "Nog te plaatsen".
+
 ## [0.15.0]
 - Klik op een client opent een apart venster met tabbladen: Overzicht, Verkeer, Verbindingen en Blokkeringen.
 - Blokkeringen gegroepeerd per firewallregel, met de reden (Barracuda-infocode vertaald, bv. 4002 expliciet geblokkeerd, 4003 geen passende regel, 7xxx applicatie) en de bestemmingen.
