@@ -3,6 +3,7 @@ const dns = require('dns').promises;
 const traffic = require('./traffic');
 const fwlogs = require('./fwlogs');
 const ipfix = require('./ipfix');
+const entra = require('./entra');
 
 const rdns = new Map(); // ip -> { name, t }
 async function lookup(ip) {
@@ -30,7 +31,7 @@ function forDevice(id) {
   const { perClient } = fwlogs.summary(15);
   return traffic.clientsOf(id).map((c) => ({
     ip: c.ip, mac: c.mac, name: c.name, type: c.type, ssid: c.ssid, vlan: c.vlan, signaal: c.signaal, os: c.os, fabrikant: c.fabrikant,
-    sinds: c.sinds, netwerk: c.netwerk, bron: c.bron, poort: c.port,
+    sinds: c.sinds, netwerk: c.netwerk, bron: c.bron, poort: c.port, entra: entra.lookup(c.name),
     bps: rates.get(c.ip)?.bps || 0, apps: rates.get(c.ip)?.apps || [],
     blocks: perClient.get(c.ip) ? perClient.get(c.ip).blocked + perClient.get(c.ip).threat + perClient.get(c.ip).malware : 0,
   })).sort((a, b) => b.bps - a.bps || b.blocks - a.blocks || String(a.name || a.ip).localeCompare(String(b.name || b.ip)));
@@ -40,7 +41,7 @@ async function detail(ip) {
   const c = traffic.clientByIp(ip);
   const { connections, blocks } = fwlogs.forClient(ip);
   return {
-    client: c ? { ip, name: c.name, mac: c.mac, ssid: c.ssid, vlan: c.vlan, os: c.os, fabrikant: c.fabrikant, bron: c.bron } : { ip },
+    client: c ? { ip, name: c.name, mac: c.mac, ssid: c.ssid, vlan: c.vlan, os: c.os, fabrikant: c.fabrikant, bron: c.bron, entra: entra.lookup(c.name) } : { ip },
     bps: bpsByIp().get(ip)?.bps || 0,
     destinations: await withNames(ipfix.destinations(ip)),
     connections: await withNames(connections),

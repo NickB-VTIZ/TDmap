@@ -120,6 +120,31 @@ app.post('/api/import/ap-list', sec.requireUser, sec.requireAdmin, upload.single
   res.json(r);
 });
 
+// ---------- Entra-toestellen (gebruiker ↔ laptop) ----------
+const entra = require('./entra');
+app.post('/api/import/entra', sec.requireUser, sec.requireAdmin, upload.single('file'), (req, res) => {
+  if (!req.file || !/\.csv$/i.test(req.file.originalname)) return res.status(400).json({ error: 'Kies het .csv-bestand uit Entra' });
+  try {
+    const r = entra.importCsv(req.file.buffer);
+    audit.log(req, 'entra_import', req.file.originalname, `${r.count} toestellen, ${r.owners} gebruikers`);
+    res.json(r);
+  } catch (e) { res.status(400).json({ error: e.message }); }
+});
+app.get('/api/entra/status', sec.requireUser, sec.requireAdmin, (req, res) => res.json(entra.status() || {}));
+// Zoeken op persoon of laptop: waar is die nu verbonden? (enkel beheerders, gelogd)
+app.get('/api/entra/search', sec.requireUser, sec.requireAdmin, (req, res) => {
+  const q = String(req.query.q || '').trim();
+  if (q.length < 3) return res.json([]);
+  const hits = entra.search(q);
+  if (hits.length) audit.log(req, 'persoon_gezocht', q.slice(0, 60), `${hits.length} resultaten`);
+  const live = require('./traffic').clientsByHost();
+  res.json(hits.map((h) => {
+    const c = live.get(h.name.toLowerCase());
+    const d = c?.device_id ? db.prepare('SELECT id, name, type, room_code, floor_id FROM devices WHERE id = ?').get(c.device_id) : null;
+    return { ...h, verbonden: c ? { ip: c.ip, ssid: c.ssid, device: d } : null };
+  }).sort((a, b) => (b.verbonden ? 1 : 0) - (a.verbonden ? 1 : 0)));
+});
+
 // ---------- live gegevens via koppelingen ----------
 app.get('/api/devices/:id/snapshot', sec.requireUser, sec.requireCameras, wrap(async (req, res) => {
   const d = db.prepare('SELECT * FROM devices WHERE id = ?').get(Number(req.params.id));

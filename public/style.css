@@ -294,3 +294,8 @@ canvas.spark { width: 140px; height: 26px; display: block; }
 .sensor-tools { gap: 6px; flex-wrap: wrap; } .danger-text { color: #c62828 !important; }
 .addsensor { margin-top: 8px; font-size: 13px; } .addsensor summary { cursor: pointer; color: var(--accent); }
 .addsensor form { gap: 6px; margin-top: 6px; }
+.ncbadge { background: #fdecea; color: #c62828; border-radius: 10px; padding: 0 7px; font-size: 10.5px; font-weight: 700; white-space: nowrap; }
+.entra { background: #fff; border: 1px solid #e3e8ee; border-radius: 8px; padding: 6px 8px; margin-bottom: 6px; }
+.entra .ok { color: #2e9e57; font-weight: 600; }
+p.warn { color: #b26a00; font-weight: 600; }
+#searchResults li.people.head { cursor: default; padding-top: 8px; border-top: 1px solid #e6ebf0; }

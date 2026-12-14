@@ -130,6 +130,14 @@ Knop **Monitoring** bovenaan: overzicht van alle sensoren met status (in orde, w
 - Geschiedenis: elke meting 3 dagen, uurgemiddelden 400 dagen.
 - Ping in de container werkt zonder root dankzij `net.ipv4.ping_group_range` in `docker-compose.yml`. Lukt ICMP toch niet, dan meet TDmap met een TCP-verbinding.
 
+## Gebruikers via Entra (wekelijkse CSV)
+
+1. Entra-portaal › *Toestellen › Alle toestellen* › **Toestellen downloaden** (CSV).
+2. TDmap › *Instellingen › Gegevens* › *Entra-toestellen* › bestand kiezen › **Inlezen**. Het vorige bestand wordt volledig vervangen.
+
+TDmap koppelt de hostnaam van een client (Aruba/UniFi) aan de eigenaar, het model, het besturingssysteem en de compliance. Je ziet dat bij de clients van een AP. In de zoekbalk vind je ook personen en laptops, met het AP waarop ze nu verbonden zijn.
+Na 7 dagen krijgen beheerders een herinnering om een nieuwe export in te lezen. Enkel beheerders zien namen; zoeken op een persoon komt in het audit log.
+
 ## Barracuda instellen
 
 Alles in de **boxconfiguratie van de firewall in de Control Center**, telkens afsluiten met *Send Changes* en *Activate*.

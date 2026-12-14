@@ -371,11 +371,13 @@
       if (!r.clients) { $('clientsWrap').innerHTML = `<h2 class="sub">Clients</h2><p class="muted">${r.count} verbonden. Details zijn enkel zichtbaar voor beheerders.</p>`; return; }
       $('clientsWrap').innerHTML = `<h2 class="sub">Clients <span class="count">${r.count}</span></h2>
         ${r.clients.length ? `<div class="clist">${r.clients.map((c) => `<div class="crow" data-ip="${esc(c.ip)}">
-          <div class="cmain"><b>${esc(c.name || c.ip)}</b><span class="muted small">${esc([c.name ? c.ip : null, c.ssid, c.vlan && 'VLAN ' + c.vlan, c.signaal != null && c.signaal + ' dB', c.os || c.fabrikant].filter(Boolean).join(' · '))}</span></div>
+          <div class="cmain"><b>${esc(c.entra?.owner || c.name || c.ip)}${c.entra && c.entra.compliant === 0 ? ' <span class="ncbadge" title="Niet compliant in Intune">niet compliant</span>' : ''}</b>
+            <span class="muted small">${esc([c.entra?.owner ? c.name : null, c.ip, c.entra?.model, c.ssid, c.vlan && 'VLAN ' + c.vlan, c.signaal != null && c.signaal + ' dB', c.entra ? null : c.os || c.fabrikant].filter(Boolean).join(' · '))}</span></div>
           <div class="cside">${c.bps ? `<span style="color:${rateColor(c.bps)};font-weight:700">${fmtRate(c.bps)}</span>` : ''}${c.blocks ? `<span class="bbadge" title="geblokkeerd laatste 15 min">${c.blocks} ⛔</span>` : ''}</div>
           </div><div class="cdetail hidden" data-for="${esc(c.ip)}"></div>`).join('')}</div>
           <p class="muted small">Klik een client voor zijn verkeer en blokkeringen. Opvragen wordt gelogd.</p>` : '<p class="muted small">Geen clients bekend (synchroniseer Aruba/UniFi).</p>'}`;
       bindClients(d);
+      if (state.pendingClient) { const ip = state.pendingClient; state.pendingClient = null; openClient(ip); $('clientsWrap').querySelector(`.crow[data-ip="${CSS.escape(ip)}"]`)?.scrollIntoView({ block: 'center' }); }
     } catch (e) { if ($('clientsWrap')) $('clientsWrap').innerHTML = `<p class="error small">${esc(e.message)}</p>`; }
   }
   function bindClients() {
@@ -393,6 +395,9 @@
       const dest = (x) => `<span title="${esc(x.remote)}">${esc(x.host || x.remote)}</span>`;
       const svc = (x) => esc([x.service, x.port && ':' + x.port].filter(Boolean).join(' ').replace(' :', ':'));
       box.innerHTML = `
+        ${r.client.entra ? `<div class="entra"><b>${esc(r.client.entra.owner || 'Geen eigenaar')}</b> <span class="muted small">via Entra</span><br>
+          <span class="small">${esc([r.client.entra.toestel, r.client.entra.model, r.client.entra.os].filter(Boolean).join(' · '))}</span><br>
+          <span class="small">${r.client.entra.managed ? `Beheerd (${esc(r.client.entra.mdm || 'MDM')})` : 'Niet beheerd'} · ${r.client.entra.compliant === 1 ? '<span class="ok">compliant</span>' : r.client.entra.compliant === 0 ? '<span class="ncbadge">niet compliant</span>' : 'compliance onbekend'}</span></div>` : ''}
         ${r.client.mac ? `<p class="muted small">MAC ${esc(r.client.mac)}${r.client.bron ? ' · via ' + esc(r.client.bron) : ''}</p>` : ''}
         <h4>Nu actief ${r.bps ? `<span style="color:${rateColor(r.bps)}">${fmtRate(r.bps)}</span>` : ''}</h4>
         ${r.destinations.length ? `<table class="mini"><tr><th>Bestemming</th><th>Poort</th><th>Data</th></tr>${r.destinations.map((x) => `<tr><td>${dest(x)}${x.app ? ` <span class="muted small">${esc(x.app)}</span>` : ''}</td><td>${esc(x.port ?? '')}</td><td>${fmtBytes(x.bytes)}</td></tr>`).join('')}</table>`
@@ -583,6 +588,35 @@
   }
   async function pollMonBadge() { try { if (!document.hidden) updateMonBadge((await api('GET', '/api/monitor')).counts); } catch { /* stil */ } }
   setInterval(pollMonBadge, 60e3); setTimeout(pollMonBadge, 3000);
+
+
+  // ---------- personen zoeken (Entra) ----------
+  let peopleTimer = null;
+  function searchPeople(q) {
+    clearTimeout(peopleTimer);
+    peopleTimer = setTimeout(async () => {
+      let hits = [];
+      try { hits = await api('GET', `/api/entra/search?q=${encodeURIComponent(q)}`); } catch { return; }
+      const box = $('searchResults');
+      if ($('search').value.trim().toLowerCase() !== q) return;
+      box.querySelectorAll('.people, li.muted').forEach((x) => x.remove());
+      if (!hits.length) { if (!box.querySelector('li')) box.innerHTML = '<li class="muted">Niets gevonden</li>'; return; }
+      box.insertAdjacentHTML('beforeend', `<li class="people head muted small">Personen en laptops (Entra)</li>` + hits.map((h, i) => `<li class="people" data-p="${i}">
+        <span class="tbadge" style="background:${h.verbonden ? '#2e9e57' : '#9aa5b1'}">👤</span><div><div>${esc(h.owner || '(geen eigenaar)')}</div>
+        <div class="sub">${esc([h.name, h.model].filter(Boolean).join(' · '))} · ${h.verbonden ? `verbonden${h.verbonden.device ? ' op ' + esc(h.verbonden.device.name) + (h.verbonden.device.room_code ? ' (' + esc(h.verbonden.device.room_code) + ')' : '') : ''}` : 'nu niet verbonden'}</div></div></li>`).join(''));
+      box.querySelectorAll('li[data-p]').forEach((li) => { li.onclick = () => {
+        const h = hits[Number(li.dataset.p)];
+        box.classList.add('hidden'); $('search').value = '';
+        if (h.verbonden?.device) { state.pendingClient = h.verbonden.ip; select(h.verbonden.device.id); }
+        else toast(h.verbonden ? `${h.name} is verbonden (${h.verbonden.ip}), maar het AP is niet bekend` : `${h.name} is nu niet verbonden met het netwerk`);
+      }; });
+    }, 350);
+  }
+  async function checkEntraAge() {
+    if (!isAdmin()) return;
+    try { const s = await api('GET', '/api/entra/status'); if (s.at && s.age_days >= 7) toast(`De Entra-export is ${s.age_days} dagen oud. Lees een nieuwe in via Instellingen › Gegevens.`); } catch { /* stil */ }
+  }
+  setTimeout(checkEntraAge, 4000);
 
   function renderAll() {
     renderHeat();
@@ -874,8 +908,9 @@
     const rooms = state.floors.flatMap((f) => f.rooms.map((r) => ({ ...r, floor: f.id }))).filter((r) => `${r.code} ${r.naam}`.toLowerCase().includes(q)).slice(0, 8);
     box.innerHTML = devs.map((d) => `<li data-id="${d.id}">${stDot(d.status)}${badge(d.type)}<div><div>${esc(d.name)}</div><div class="sub">${esc([d.ip, d.room_code || (d.x != null ? floorName(d.floor_id) : 'niet geplaatst')].filter(Boolean).join(' · '))}</div></div></li>`).join('')
       + rooms.map((r) => `<li data-room="${esc(r.code)}" data-floor="${esc(r.floor)}"><span class="tbadge" style="background:#8b98a9">⌂</span><div><div>${esc(r.code)}</div><div class="sub">${esc([r.naam, floorName(r.floor)].filter(Boolean).join(' · '))}</div></div></li>`).join('')
-      || '<li class="muted">Niets gevonden</li>';
+      || (isAdmin() && q.length >= 3 ? '' : '<li class="muted">Niets gevonden</li>');
     box.classList.remove('hidden');
+    if (isAdmin() && q.length >= 3) searchPeople(q);
     box.querySelectorAll('li[data-id], li[data-room]').forEach((li) => { li.onclick = () => {
       box.classList.add('hidden'); $('search').value = '';
       if (li.dataset.id) return select(Number(li.dataset.id));
@@ -1307,7 +1342,7 @@
     };
   }
 
-  function tabData() {
+  async function tabData() {
     $('tabBody').innerHTML = `<div class="card"><h3>Excel importeren</h3>
       <p class="desc">Lees <code>NetwerkVTIZ.xlsx</code> (opnieuw) in. Gegevens uit Excel worden bijgewerkt; posities, racks, bevestigingen, notities en Modbus-registers blijven behouden. De kolommen met gebruikersnamen en wachtwoorden worden nooit gelezen.</p>
       <div class="row"><button id="impBtn" class="primary">Bestand kiezen…</button><span class="result" id="impMsg"></span></div></div>`;
@@ -1316,6 +1351,19 @@
       <p class="desc">Eén AP per regel: <code>naam;locatie;serienummer;opmerking</code> (puntkomma of tab). AP's worden herkend aan serienummer, naam of AP-nummer (ap52 = VTIKOBA_AP_52) en krijgen de officiële naam. Nog niet bevestigde plaatsen worden opnieuw bepaald.</p>
       <textarea id="apList" class="code" rows="8" placeholder="VTIKOBA_AP_02;C109;CNPBKD53FD"></textarea>
       <div class="row"><button id="apListBtn" class="primary">Inlezen</button><span class="result" id="apListMsg"></span></div></div>`);
+    let es = {}; try { es = await api('GET', '/api/entra/status'); } catch { /* */ }
+    $('tabBody').insertAdjacentHTML('beforeend', `<div class="card"><h3>Entra-toestellen (gebruiker ↔ laptop)</h3>
+      <p class="desc">Koppelt de hostnaam van een client aan de eigenaar, het model en de compliance uit Entra. Exporteer wekelijks in het Entra-portaal: <i>Toestellen › Alle toestellen › Toestellen downloaden</i> en lees het .csv-bestand hier in. Het vorige bestand wordt volledig vervangen. Enkel beheerders zien de namen; zoeken op een persoon wordt gelogd.</p>
+      <p class="${es.at && es.age_days >= 7 ? 'warn' : 'muted'}">${es.at ? `${es.count} toestellen van ${es.owners} gebruikers · ingelezen ${new Date(es.at).toLocaleDateString('nl-BE')} (${es.age_days === 0 ? 'vandaag' : es.age_days + ' dagen geleden'})${es.age_days >= 7 ? ' · tijd voor een nieuwe export' : ''}` : 'Nog niets ingelezen.'}</p>
+      <div class="row"><input type="file" id="entraFile" accept=".csv"><button id="entraBtn" class="primary">Inlezen</button><span class="result" id="entraMsg"></span></div></div>`);
+    $('entraBtn').onclick = async () => {
+      const f = $('entraFile').files[0], m = $('entraMsg');
+      if (!f) { m.className = 'result err'; m.textContent = 'Kies eerst het .csv-bestand'; return; }
+      const fd = new FormData(); fd.append('file', f);
+      m.className = 'result'; m.textContent = 'Bezig…';
+      try { const r = await api('POST', '/api/import/entra', fd); m.className = 'result ok'; m.textContent = `${r.count} toestellen van ${r.owners} gebruikers ingelezen.`; }
+      catch (e) { m.className = 'result err'; m.textContent = e.message; }
+    };
     $('apListBtn').onclick = async () => {
       const m = $('apListMsg');
       try {

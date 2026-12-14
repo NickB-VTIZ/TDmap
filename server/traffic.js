@@ -115,4 +115,15 @@ function view(isAdmin) {
     clients_per_device: cc.per_device, clients_total: cc.total };
 }
 
-module.exports = { clientsOf, clientByIp, setClients, ingest, ingestPerIp, view, setError, isPrivate, deviceForIp };
+// Verbonden clients met een hostnaam (voor zoeken op persoon/laptop)
+function clientsByHost() {
+  const bySerial = serialMap();
+  const m = new Map();
+  for (const c of clients.values()) {
+    const k = String(c.name || '').trim().toLowerCase().split('.')[0];
+    if (k) m.set(k, { ...c, device_id: clientDevice(c, bySerial) });
+  }
+  return m;
+}
+
+module.exports = { clientsByHost, clientsOf, clientByIp, setClients, ingest, ingestPerIp, view, setError, isPrivate, deviceForIp };
