@@ -380,43 +380,97 @@
           <div class="cmain"><b>${esc(c.entra?.owner || c.name || c.ip)}${c.entra && c.entra.compliant === 0 ? ' <span class="ncbadge" title="Niet compliant in Intune">niet compliant</span>' : ''}</b>
             <span class="muted small">${esc([c.entra?.owner ? c.name : null, c.ip, c.ssid].filter(Boolean).join(' · '))}</span></div>
           <div class="cside">${c.bps ? `<b style="color:${rateColor(c.bps)}">${fmtRate(c.bps)}</b>` : ''}${c.blocks ? `<span class="bbadge" title="geblokkeerd laatste 15 min">${c.blocks} ⛔</span>` : ''}</div>
-          </div><div class="cdetail hidden" data-for="${esc(c.ip)}"></div>`).join('')}</div>
-          <p class="muted small">${r.count} clients${r.entra?.at ? ` · ${owners} met eigenaar` : ''} · klik voor verkeer en blokkeringen (wordt gelogd).</p>` : '<p class="muted small">Geen clients bekend (synchroniseer Aruba/UniFi).</p>'}`;
+          </div>`).join('')}</div>
+          <p class="muted small">${r.count} clients${r.entra?.at ? ` · ${owners} met eigenaar` : ''} · klik voor details, verkeer en blokkeringen.</p>` : '<p class="muted small">Geen clients bekend (synchroniseer Aruba/UniFi).</p>'}`;
       if ($('goEntra')) $('goEntra').onclick = () => openSettings('data', 'entra');
-      if ($('cFilter')) $('cFilter').oninput = (e) => { const q = e.target.value.trim().toLowerCase(); $('clientsWrap').querySelectorAll('.crow').forEach((row) => { const hide = q && !row.dataset.q.includes(q); row.classList.toggle('hidden', hide); if (hide) row.nextElementSibling.classList.add('hidden'); }); };
+      if ($('cFilter')) $('cFilter').oninput = (e) => { const q = e.target.value.trim().toLowerCase(); $('clientsWrap').querySelectorAll('.crow').forEach((row) => { const hide = q && !row.dataset.q.includes(q); row.classList.toggle('hidden', hide); }); };
       bindClients(d);
-      if (state.pendingClient) { const ip = state.pendingClient; state.pendingClient = null; openClient(ip); $('clientsWrap').querySelector(`.crow[data-ip="${CSS.escape(ip)}"]`)?.scrollIntoView({ block: 'center' }); }
+      if (state.pendingClient) { const ip = state.pendingClient; state.pendingClient = null; $('clientsWrap').querySelector(`.crow[data-ip="${CSS.escape(ip)}"]`)?.scrollIntoView({ block: 'center' }); openClient(ip); }
     } catch (e) { if ($('clientsWrap')) $('clientsWrap').innerHTML = `<p class="error small">${esc(e.message)}</p>`; }
   }
   function bindClients() {
-    $('clientsWrap')?.querySelectorAll('.crow').forEach((row) => { row.onclick = () => openClient(row.dataset.ip); });
+    $('clientsWrap')?.querySelectorAll('.crow').forEach((row) => { row.onclick = (e) => { state.clientTab = e.target.closest('.bbadge') ? 'blokkeringen' : 'overzicht'; openClient(row.dataset.ip); }; });
   }
+  // Details van één client in een eigen venster (tabbladen: overzicht, verkeer, verbindingen, blokkeringen)
   async function openClient(ip) {
-    const box = $('clientsWrap').querySelector(`.cdetail[data-for="${CSS.escape(ip)}"]`);
-    if (!box) return;
-    if (!box.classList.contains('hidden')) { box.classList.add('hidden'); state.openClient = null; return; }
-    $('clientsWrap').querySelectorAll('.cdetail').forEach((x) => x.classList.add('hidden'));
-    box.classList.remove('hidden'); state.openClient = ip;
-    box.innerHTML = '<p class="muted small">Ophalen…</p>';
-    try {
-      const r = await api('GET', `/api/clients/${encodeURIComponent(ip)}`);
-      const dest = (x) => `<span title="${esc(x.remote)}">${esc(x.host || x.remote)}</span>`;
-      const svc = (x) => esc([x.service, x.port && ':' + x.port].filter(Boolean).join(' ').replace(' :', ':'));
-      box.innerHTML = `
-        ${r.client.entra ? `<div class="entra"><b>${esc(r.client.entra.owner || 'Geen eigenaar')}</b> <span class="muted small">via Entra</span><br>
-          <span class="small">${esc([r.client.entra.toestel, r.client.entra.model, r.client.entra.os].filter(Boolean).join(' · '))}</span><br>
-          <span class="small">${r.client.entra.managed ? `Beheerd (${esc(r.client.entra.mdm || 'MDM')})` : 'Niet beheerd'} · ${r.client.entra.compliant === 1 ? '<span class="ok">compliant</span>' : r.client.entra.compliant === 0 ? '<span class="ncbadge">niet compliant</span>' : 'compliance onbekend'}</span></div>` : ''}
-        ${r.client.mac ? `<p class="muted small">MAC ${esc(r.client.mac)}${r.client.bron ? ' · via ' + esc(r.client.bron) : ''}</p>` : ''}
-        <h4>Nu actief ${r.bps ? `<span style="color:${rateColor(r.bps)}">${fmtRate(r.bps)}</span>` : ''}</h4>
-        ${r.destinations.length ? `<table class="mini"><tr><th>Bestemming</th><th>Poort</th><th>Data</th></tr>${r.destinations.map((x) => `<tr><td>${dest(x)}${x.app ? ` <span class="muted small">${esc(x.app)}</span>` : ''}</td><td>${esc(x.port ?? '')}</td><td>${fmtBytes(x.bytes)}</td></tr>`).join('')}</table>`
-          : `<p class="muted small">${r.ipfix ? 'Geen internetverkeer in de laatste minuten.' : 'Geen IPFIX van de Barracuda ontvangen (nodig voor verkeer per bestemming).'}</p>`}
-        <h4>Laatste verbindingen</h4>
-        ${r.connections.length ? `<table class="mini"><tr><th></th><th>Bestemming</th><th>Dienst</th><th>Regel</th></tr>${r.connections.slice(0, 20).map((x) => `<tr><td class="muted small">${ago(x.t)}</td><td>${dest(x)}</td><td>${svc(x)}</td><td class="small">${esc(x.rule || '')}</td></tr>`).join('')}</table>`
-          : `<p class="muted small">${r.syslog ? 'Geen toegelaten verbindingen gelogd (laatste 30 min).' : 'Geen syslog van de Barracuda ontvangen.'}</p>`}
-        <h4>Laatste blokkeringen</h4>
-        ${r.blocks.length ? `<table class="mini"><tr><th></th><th>Bestemming</th><th>Dienst</th><th>Reden</th></tr>${r.blocks.slice(0, 20).map((x) => `<tr class="k-${esc(x.kind)}"><td class="muted small">${ago(x.t)}</td><td>${dest(x)}</td><td>${svc(x)}</td><td class="small">${esc([x.kind === 'blocked' ? null : x.kind, x.rule, x.info].filter(Boolean).join(' · '))}</td></tr>`).join('')}</table>`
-          : '<p class="muted small">Geen blokkeringen.</p>'}`;
-    } catch (e) { box.innerHTML = `<p class="error small">${esc(e.message)}</p>`; }
+    state.openClient = ip;
+    openModal(`<div class="cpop"><p class="muted">Gegevens van ${esc(ip)} ophalen…</p></div>`);
+    $('modal').classList.add('client');
+    let r;
+    try { r = await api('GET', `/api/clients/${encodeURIComponent(ip)}`); } catch (e) { $('modalBody').innerHTML = `<p class="error">${esc(e.message)}</p>`; return; }
+    if (state.openClient !== ip || $('modal').classList.contains('hidden')) return;
+    const c = r.client, en = c.entra;
+    const dest = (x) => `<span title="${esc(x.remote)}">${esc(x.host || x.remote)}</span>${x.host ? `<div class="sub">${esc(x.remote)}</div>` : ''}`;
+    const svc = (x) => esc([x.service, x.port && ':' + x.port].filter(Boolean).join(' ').replace(' :', ':'));
+    const when = (t) => `<span title="${new Date(t).toLocaleString('nl-BE')}">${ago(t)}</span>`;
+    // blokkeringen per regel
+    const groups = new Map();
+    for (const b of r.blocks) {
+      const key = `${b.rule || '(geen regel)'}|${b.kind}`;
+      const g = groups.get(key) || { rule: b.rule, kind: b.kind, n: 0, last: 0, reasons: new Map(), dests: new Map() };
+      g.n++; g.last = Math.max(g.last, b.t);
+      const why = b.info || (b.kind === 'threat' ? 'Bedreiging' : b.kind === 'malware' ? 'Malware' : 'Geblokkeerd');
+      g.reasons.set(why, (g.reasons.get(why) || 0) + 1);
+      const dk = `${b.host || b.remote}${b.port ? ':' + b.port : ''}`;
+      g.dests.set(dk, (g.dests.get(dk) || 0) + 1);
+      groups.set(key, g);
+    }
+    const ruleList = [...groups.values()].sort((a, b) => b.n - a.n);
+    const KIND = { blocked: ['Geblokkeerd', '#e53935'], threat: ['Bedreiging', '#c62828'], malware: ['Malware', '#8e0000'] };
+    const tabs = [['overzicht', 'Overzicht'], ['verkeer', `Verkeer${r.destinations.length ? ` <span class="n">${r.destinations.length}</span>` : ''}`],
+      ['verbindingen', `Verbindingen${r.connections.length ? ` <span class="n">${r.connections.length}</span>` : ''}`], ['blokkeringen', `Blokkeringen${r.blocks.length ? ` <span class="n bad">${r.blocks.length}</span>` : ''}`]];
+    const row = (k, v) => (v == null || v === '' ? '' : `<dt>${k}</dt><dd>${v}</dd>`);
+    $('modalBody').innerHTML = `<div class="cpop">
+      <div class="cpop-head">
+        <span class="cav big ${en?.owner ? 'has' : ''}">${esc(initials(en?.owner || c.name || ip))}</span>
+        <div><h2>${esc(en?.owner || c.name || ip)}</h2>
+          <div class="muted">${esc([en?.owner ? c.name : null, ip, en?.model].filter(Boolean).join(' · '))}</div></div>
+        <div class="cpop-stats">
+          <div class="dkpi"><span class="k">Nu</span><b style="color:${r.bps ? rateColor(r.bps) : 'var(--muted)'}">${r.bps ? fmtRate(r.bps) : '0'}</b></div>
+          <div class="dkpi"><span class="k">Geblokkeerd</span><b style="color:${r.blocks.length ? '#e53935' : 'var(--muted)'}">${r.blocks.length}</b></div>
+        </div>
+      </div>
+      <div class="dtabs">${tabs.map(([k, l], i) => `<button data-t="${k}" class="${i === (r.blocks.length && state.clientTab === 'blokkeringen' ? 3 : 0) ? 'on' : ''}">${l}</button>`).join('')}</div>
+
+      <div class="dpane" data-p="overzicht"><div class="cpop-cols">
+        <section><h4>Gebruiker en toestel</h4>${en ? `<dl>${row('Eigenaar', esc(en.owner || '–'))}${row('Toestel', esc(en.toestel))}${row('Model', esc(en.model))}${row('Systeem', esc(en.os))}
+          ${row('Beheer', en.managed ? esc(en.mdm || 'MDM') : 'Niet beheerd')}${row('Compliance', en.compliant === 1 ? '<span class="ok">compliant</span>' : en.compliant === 0 ? '<span class="ncbadge">niet compliant</span>' : 'onbekend')}
+          ${row('Laatst aangemeld', en.laatst ? esc(new Date(en.laatst).toLocaleDateString('nl-BE')) : '')}</dl>` : '<p class="muted small">Niet gevonden in de Entra-export.</p>'}</section>
+        <section><h4>Netwerk</h4><dl>${row('IP-adres', esc(ip))}${row('Hostnaam', esc(c.name))}${row('MAC', esc(c.mac))}${row('Access point', c.ap ? `<button class="linkbtn" id="cpAp">${esc(c.ap.name)}</button>${c.ap.room_code ? ' · ' + esc(c.ap.room_code) : ''}` : '')}
+          ${row('SSID', esc(c.ssid))}${row('VLAN', esc(c.vlan))}${row('Signaal', c.signaal != null ? esc(c.signaal) + ' dB' : '')}${row('Netwerk', esc(c.netwerk))}${row('Bron', esc(c.bron))}</dl></section>
+      </div>
+      ${ruleList.length ? `<h4>Blokkeringen per regel</h4>${ruleTable(ruleList.slice(0, 3))}${ruleList.length > 3 ? '<p class="muted small">Meer bij Blokkeringen.</p>' : ''}` : ''}</div>
+
+      <div class="dpane hidden" data-p="verkeer">
+        ${r.destinations.length ? `<table class="mini wide"><tr><th>Bestemming</th><th>Toepassing</th><th>Poort</th><th class="num">Data</th></tr>${r.destinations.map((x) => `<tr><td>${dest(x)}</td><td class="small">${esc(x.app || '')}</td><td>${esc(x.port ?? '')}</td><td class="num">${fmtBytes(x.bytes)}</td></tr>`).join('')}</table>
+          <p class="muted small">Bestemmingen van de laatste minuten volgens IPFIX van de Barracuda, meeste data eerst.</p>`
+          : `<p class="muted">${r.ipfix ? 'Geen internetverkeer in de laatste minuten.' : 'Geen IPFIX van de Barracuda ontvangen (nodig voor verkeer per bestemming).'}</p>`}
+      </div>
+
+      <div class="dpane hidden" data-p="verbindingen">
+        ${r.connections.length ? `<table class="mini wide"><tr><th>Wanneer</th><th>Bestemming</th><th>Dienst</th><th>Toegelaten door regel</th></tr>${r.connections.map((x) => `<tr><td class="muted small">${when(x.t)}</td><td>${dest(x)}</td><td>${svc(x)}</td><td><span class="rule ok">${esc(x.rule || '–')}</span></td></tr>`).join('')}</table>`
+          : `<p class="muted">${r.syslog ? 'Geen toegelaten verbindingen gelogd (laatste 30 min).' : 'Geen syslog van de Barracuda ontvangen.'}</p>`}
+      </div>
+
+      <div class="dpane hidden" data-p="blokkeringen">
+        ${ruleList.length ? `<h4>Per regel</h4>${ruleTable(ruleList)}
+          <h4>Alle blokkeringen</h4><table class="mini wide"><tr><th>Wanneer</th><th>Bestemming</th><th>Dienst</th><th>Regel</th><th>Reden</th></tr>${r.blocks.map((x) => `<tr class="k-${esc(x.kind)}"><td class="muted small">${when(x.t)}</td><td>${dest(x)}</td><td>${svc(x)}</td>
+            <td><span class="rule">${esc(x.rule || '–')}</span></td><td class="small">${esc([x.kind !== 'blocked' ? KIND[x.kind]?.[0] : null, x.info].filter(Boolean).join(' · '))}${x.code ? ` <span class="muted">(${x.code})</span>` : ''}</td></tr>`).join('')}</table>`
+          : `<p class="muted">${r.syslog ? 'Geen blokkeringen voor deze client.' : 'Geen syslog van de Barracuda ontvangen.'}</p>`}
+      </div>
+      <p class="muted small cpop-foot">Opvragen wordt gelogd. Gegevens blijven max. 30 minuten in het geheugen.</p>
+    </div>`;
+    function ruleTable(list) {
+      return `<div class="rules">${list.map((g) => `<div class="rulecard" style="--c:${(KIND[g.kind] || KIND.blocked)[1]}">
+        <div class="rc-head"><span class="rule">${esc(g.rule || '(geen regel)')}</span><b>${g.n}×</b><span class="muted small">laatst ${ago(g.last)}</span></div>
+        <div class="small">${[...g.reasons].map(([w, n]) => `${esc(w)}${g.reasons.size > 1 ? ` (${n})` : ''}`).join(' · ')}</div>
+        <div class="muted small">${[...g.dests].sort((a, b) => b[1] - a[1]).slice(0, 4).map(([d, n]) => `${esc(d)}${n > 1 ? ` ×${n}` : ''}`).join(' · ')}${g.dests.size > 4 ? ` · +${g.dests.size - 4}` : ''}</div></div>`).join('')}</div>`;
+    }
+    const pop = $('modalBody');
+    const show = (t) => { state.clientTab = t; pop.querySelectorAll('.dtabs button').forEach((b) => b.classList.toggle('on', b.dataset.t === t)); pop.querySelectorAll('.dpane').forEach((p) => p.classList.toggle('hidden', p.dataset.p !== t)); };
+    pop.querySelectorAll('.dtabs button').forEach((b) => { b.onclick = () => show(b.dataset.t); });
+    show(r.blocks.length && state.clientTab === 'blokkeringen' ? 'blokkeringen' : 'overzicht');
+    if ($('cpAp')) $('cpAp').onclick = () => { closeModal(); select(c.ap.id); };
   }
 
 
@@ -1227,7 +1281,7 @@
   }
 
   // ---------- modals ----------
-  function openModal(html) { $('modalBody').innerHTML = html; $('modal').classList.remove('hidden', 'wide'); }
+  function openModal(html) { $('modalBody').innerHTML = html; $('modal').classList.remove('hidden', 'wide', 'client'); }
   function closeModal() { $('modal').classList.add('hidden'); $('modalBody').innerHTML = ''; }
   $('modalClose').onclick = closeModal;
   $('modal').addEventListener('click', (e) => { if (e.target === $('modal')) closeModal(); });

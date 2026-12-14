@@ -126,4 +126,6 @@ function clientsByHost() {
   return m;
 }
 
-module.exports = { clientsByHost, clientsOf, clientByIp, setClients, ingest, ingestPerIp, view, setError, isPrivate, deviceForIp };
+function clientDeviceId(c) { return clientDevice(c, serialMap()); }
+
+module.exports = { clientDeviceId, clientsByHost, clientsOf, clientByIp, setClients, ingest, ingestPerIp, view, setError, isPrivate, deviceForIp };

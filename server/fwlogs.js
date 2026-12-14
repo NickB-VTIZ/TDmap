@@ -25,7 +25,14 @@ function classify(action, text) {
 // Positie-formaat van de activity-log (|value|value|…), zelfde volgorde als het key=value-formaat
 const POS = ['type', 'proto', 'srcIF', 'srcIP', 'srcPort', 'srcMAC', 'dstIP', 'dstPort', 'dstService', 'dstIF', 'rule', 'info', 'srcNAT', 'dstNAT', 'duration', 'count', 'receivedBytes', 'sentBytes'];
 const TYPES = /^(FWD|IFWD|LIN|LOUT|LB|PXY|MC|BC)$/;
-const INFO = { 4000: 'geblokkeerd (onbekend)', 4001: 'geen forwarding', 4002: 'geblokkeerd door regel', 4003: 'geen passende regel' };
+// Barracuda "Firewall Info"-codes (ACPF_REASON_BLOCK_*)
+const INFO = {
+  4000: 'Geblokkeerd (reden onbekend)', 4001: 'Forwarding staat uit', 4002: 'Expliciet geblokkeerd door regel', 4003: 'Geen passende regel (standaard blokkeren)',
+  4004: 'Regel: bron komt niet overeen', 4005: 'Regel: bestemming komt niet overeen', 4006: 'Regel: dienst komt niet overeen',
+  4010: 'Geblokkeerd door ACL', 4011: 'Limiet van de regel bereikt', 4012: 'Limiet per bron bereikt', 4013: 'Te veel openstaande verbindingen',
+  4014: 'Limiet op grootte bereikt', 4015: 'Geblokkeerd door dynamische regel',
+};
+const infoText = (c) => { const n = Number(c); return INFO[n] || (n >= 7000 && n < 8000 ? `Applicatie geblokkeerd (${n})` : n >= 3000 && n < 4000 ? `Pakket verworpen (${n})` : n >= 4000 && n < 5000 ? `Geblokkeerd (${n})` : `Code ${n}`); };
 
 function parse(line) {
   const kv = {};
@@ -33,7 +40,7 @@ function parse(line) {
   if (pos && TYPES.test(pos[2]) && !pos[3].includes('=')) {
     const vals = [pos[2], ...pos[3].split('|')];
     POS.forEach((k, i) => { if (vals[i] != null && vals[i] !== '') kv[k] = vals[i].trim(); });
-    if (/^\d+$/.test(kv.info || '')) kv.info = INFO[kv.info] || `code ${kv.info}`;
+    if (/^\d+$/.test(kv.info || '')) { kv.info_code = Number(kv.info); kv.info = infoText(kv.info); }
   } else if (line.includes('|')) {
     for (const part of line.split('|')) {
       const m = /([A-Za-z][\w-]*)=(.*)$/.exec(part.trim());
@@ -51,7 +58,7 @@ function parse(line) {
   if (!client) return null;
   return {
     t: Date.now(), kind, action, client, remote: client === src ? dst : src,
-    port: kv.dstPort || null, service: kv.dstService || kv.proto || null, rule: kv.rule || null,
+    port: kv.dstPort || null, service: kv.dstService || kv.proto || null, rule: kv.rule || null, code: kv.info_code || null, proto: kv.proto || null,
     info: (kv.info || kv.reason || '').slice(0, 120) || null,
     bytes: (Number(kv.receivedBytes) || 0) + (Number(kv.sentBytes) || 0) || null,
   };
@@ -109,7 +116,7 @@ function forClient(ip) {
   const from = Date.now() - CONN_TTL;
   return {
     connections: (conns.get(ip) || []).filter((c) => c.t >= from).slice().reverse(),
-    blocks: events.filter((e) => e.client === ip).slice(-30).reverse(),
+    blocks: events.filter((e) => e.client === ip).slice(-200).reverse(),
   };
 }
 

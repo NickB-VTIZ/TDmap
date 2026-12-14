@@ -41,11 +41,12 @@ async function detail(ip) {
   const c = traffic.clientByIp(ip);
   const { connections, blocks } = fwlogs.forClient(ip);
   return {
-    client: c ? { ip, name: c.name, mac: c.mac, ssid: c.ssid, vlan: c.vlan, os: c.os, fabrikant: c.fabrikant, bron: c.bron, entra: entra.lookup(c.name) } : { ip },
+    client: c ? { ip, name: c.name, mac: c.mac, ssid: c.ssid, vlan: c.vlan, signaal: c.signaal, os: c.os, fabrikant: c.fabrikant, bron: c.bron, sinds: c.sinds, type: c.type, poort: c.port,
+      netwerk: c.netwerk, entra: entra.lookup(c.name), ap: (() => { const id = traffic.clientDeviceId ? traffic.clientDeviceId(c) : null; const d = id && require('./db').prepare('SELECT id, name, room_code FROM devices WHERE id = ?').get(id); return d || null; })() } : { ip },
     bps: bpsByIp().get(ip)?.bps || 0,
     destinations: await withNames(ipfix.destinations(ip)),
     connections: await withNames(connections),
-    blocks: await withNames(blocks.map((b) => ({ t: b.t, kind: b.kind, remote: b.remote, port: b.port, service: b.service, rule: b.rule, info: b.info }))),
+    blocks: await withNames(blocks.map((b) => ({ t: b.t, kind: b.kind, remote: b.remote, port: b.port, service: b.service, rule: b.rule, info: b.info, code: b.code, proto: b.proto }))),
     syslog: fwlogs.stats.packets > 0, ipfix: (ipfix.stats?.packets || 0) > 0,
   };
 }

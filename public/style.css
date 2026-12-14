@@ -370,3 +370,31 @@ details.int[open] > summary { border-bottom: 1px solid #eef1f4; }
 
 .modal.wide #modalBody { height: 100%; }
 .set-layout { min-height: 0; }
+
+/* ---------- client-venster ---------- */
+.modal.client .modal-card { width: min(940px, 100%); }
+.cpop h2 { margin: 0; font-size: 20px; }
+.cpop-head { display: grid; grid-template-columns: auto 1fr auto; gap: 14px; align-items: center; padding-right: 30px; }
+.cav.big { width: 48px; height: 48px; font-size: 16px; }
+.cpop-stats { display: flex; gap: 8px; } .cpop-stats .dkpi { min-width: 110px; }
+.cpop .dtabs { position: static; }
+.cpop .dtabs .n { display: inline-block; min-width: 18px; padding: 0 5px; border-radius: 9px; background: #eef1f5; color: var(--muted); font-size: 11px; line-height: 17px; margin-left: 4px; }
+.cpop .dtabs .n.bad { background: #fdecea; color: #c62828; }
+.cpop h4 { margin: 14px 0 8px; font-size: 11px; text-transform: uppercase; letter-spacing: .08em; color: var(--muted); }
+.cpop-cols { display: grid; grid-template-columns: 1fr 1fr; gap: 18px; }
+.cpop-cols section { background: #f8fafc; border: 1px solid #e6ebf0; border-radius: 10px; padding: 4px 14px 10px; }
+.cpop-cols dl { margin: 0; }
+.cpop .ok { color: #2e9e57; font-weight: 600; }
+table.mini.wide { width: 100%; }
+table.mini.wide td { vertical-align: top; word-break: break-word; }
+table.mini .sub { color: var(--muted); font-size: 11px; }
+.rule { display: inline-block; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 11.5px; background: #fdecea; color: #b71c1c; border-radius: 5px; padding: 1px 6px; }
+.rule.ok { background: #e8f5ee; color: #1f7a45; }
+.rules { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 8px; }
+.rulecard { border: 1px solid #e6ebf0; border-radius: 10px; padding: 8px 10px; box-shadow: inset 3px 0 0 var(--c); display: grid; gap: 3px; background: #fff; }
+.rc-head { display: flex; gap: 8px; align-items: center; } .rc-head b { color: var(--c); }
+.cpop-foot { margin-top: 14px; }
+.bbadge { cursor: pointer; }
+@media (max-width: 760px) { .cpop-cols { grid-template-columns: 1fr; } .cpop-head { grid-template-columns: auto 1fr; } .cpop-stats { grid-column: 1 / -1; } }
+.cpop-cols dl { display: grid; grid-template-columns: 120px 1fr; gap: 5px 12px; font-size: 13.5px; }
+.cpop-cols dt { color: var(--muted); } .cpop-cols dd { margin: 0; word-break: break-word; }

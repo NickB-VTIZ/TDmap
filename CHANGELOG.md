@@ -1,5 +1,10 @@
 # Wijzigingen
 
+## [0.15.0]
+- Klik op een client opent een apart venster met tabbladen: Overzicht, Verkeer, Verbindingen en Blokkeringen.
+- Blokkeringen gegroepeerd per firewallregel, met de reden (Barracuda-infocode vertaald, bv. 4002 expliciet geblokkeerd, 4003 geen passende regel, 7xxx applicatie) en de bestemmingen.
+- Toegelaten verbindingen tonen de regel die ze doorliet.
+
 ## [0.14.0]
 - Detailpaneel met tabbladen (Clients/Livebeeld/Overzicht, Monitoring, Gegevens) en kerncijfers bovenaan.
 - Clients van een AP: één lijst met eigenaar uit Entra, laptopnaam, IP en verkeer; zoekveld bij veel clients; melding als de Entra-export ontbreekt of verouderd is.
