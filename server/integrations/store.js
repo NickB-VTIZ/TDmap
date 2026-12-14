@@ -31,7 +31,7 @@ function publicView(def) {
   return {
     id: def.id, name: def.name, description: def.description, help: def.help, fields: def.fields,
     enabled: !!r.enabled, values, last_run: r.last_run, last_ok: r.last_ok, last_error: r.last_error,
-    last_result: r.last_result, canSync: !!def.sync,
+    last_result: r.last_result, canSync: !!def.sync, noSync: !!def.noSync,
   };
 }
 

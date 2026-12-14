@@ -1,5 +1,10 @@
 # Wijzigingen
 
+## [0.14.0]
+- Detailpaneel met tabbladen (Clients/Livebeeld/Overzicht, Monitoring, Gegevens) en kerncijfers bovenaan.
+- Clients van een AP: één lijst met eigenaar uit Entra, laptopnaam, IP en verkeer; zoekveld bij veel clients; melding als de Entra-export ontbreekt of verouderd is.
+- Instellingen opnieuw ingedeeld: overzicht, koppelingen per groep (uitklapbaar), aparte pagina Importeren met de Entra-CSV bovenaan (slepen of kiezen), algemene instellingen per onderwerp.
+
 ## [0.13.0]
 - Versiebeheer via het app dashboard: elke nieuwe versie wordt automatisch een GitHub Release met een eigen image (`ghcr.io/nickb-vtiz/tdmap:<versie>`).
 - `docker-compose.yml`: service heet nu `app` en volgt `APP_VERSION` uit `.env`.

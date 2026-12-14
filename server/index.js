@@ -221,7 +221,7 @@ app.get('/api/devices/:id/ports', sec.requireUser, wrap(async (req, res) => {
 app.get('/api/devices/:id/clients', sec.requireUser, (req, res) => {
   const list = require('./clients').forDevice(Number(req.params.id));
   if (req.user.role !== 'admin') return res.json({ count: list.length });
-  res.json({ count: list.length, clients: list });
+  res.json({ count: list.length, clients: list, entra: require('./entra').status() });
 });
 // Details van één client (verbindingen, bestemmingen, blokkeringen): enkel beheerders, gelogd
 app.get('/api/clients/:ip', sec.requireUser, sec.requireAdmin, wrap(async (req, res) => {

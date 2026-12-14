@@ -363,19 +363,27 @@
   // ---------- clients van een AP ----------
   const fmtBytes = (b) => (b >= 1e9 ? (b / 1e9).toFixed(1) + ' GB' : b >= 1e6 ? (b / 1e6).toFixed(1) + ' MB' : b >= 1e3 ? Math.round(b / 1e3) + ' kB' : (b || 0) + ' B');
   const ago = (t) => { const s = Math.max(0, Math.round((Date.now() - t) / 1000)); return s < 60 ? `${s}s` : s < 3600 ? `${Math.round(s / 60)} min` : s < 172800 ? `${Math.round(s / 3600)} u` : `${Math.round(s / 86400)} d`; };
+  const initials = (n) => String(n).replace(/^\d+-/, '').split(/[\s._-]+/).filter(Boolean).slice(0, 2).map((w) => w[0].toUpperCase()).join('') || '?';
   async function loadClients(d) {
     state.clientsFor = d.id; state.openClient = null;
     try {
       const r = await api('GET', `/api/devices/${d.id}/clients`);
       if (state.selected !== d.id || !$('clientsWrap')) return;
       if (!r.clients) { $('clientsWrap').innerHTML = `<h2 class="sub">Clients</h2><p class="muted">${r.count} verbonden. Details zijn enkel zichtbaar voor beheerders.</p>`; return; }
-      $('clientsWrap').innerHTML = `<h2 class="sub">Clients <span class="count">${r.count}</span></h2>
-        ${r.clients.length ? `<div class="clist">${r.clients.map((c) => `<div class="crow" data-ip="${esc(c.ip)}">
+      const owners = r.clients.filter((c) => c.entra?.owner).length;
+      $('clientsWrap').innerHTML = `
+        ${!r.entra?.at ? `<div class="hint">Eigenaars uit Entra zijn nog niet ingelezen. <button class="linkbtn" id="goEntra">Entra-export inlezen</button></div>`
+          : r.entra.age_days >= 7 ? `<div class="hint">De Entra-export is ${r.entra.age_days} dagen oud. <button class="linkbtn" id="goEntra">Nieuwe export inlezen</button></div>` : ''}
+        ${r.clients.length > 8 ? '<input class="cfilter" id="cFilter" placeholder="Zoek client, eigenaar, IP…">' : ''}
+        ${r.clients.length ? `<div class="clist">${r.clients.map((c) => `<div class="crow" data-ip="${esc(c.ip)}" data-q="${esc([c.entra?.owner, c.name, c.ip, c.entra?.model, c.ssid].filter(Boolean).join(' ').toLowerCase())}">
+          <span class="cav ${c.entra?.owner ? 'has' : ''}">${esc(initials(c.entra?.owner || c.name || '?'))}</span>
           <div class="cmain"><b>${esc(c.entra?.owner || c.name || c.ip)}${c.entra && c.entra.compliant === 0 ? ' <span class="ncbadge" title="Niet compliant in Intune">niet compliant</span>' : ''}</b>
-            <span class="muted small">${esc([c.entra?.owner ? c.name : null, c.ip, c.entra?.model, c.ssid, c.vlan && 'VLAN ' + c.vlan, c.signaal != null && c.signaal + ' dB', c.entra ? null : c.os || c.fabrikant].filter(Boolean).join(' · '))}</span></div>
-          <div class="cside">${c.bps ? `<span style="color:${rateColor(c.bps)};font-weight:700">${fmtRate(c.bps)}</span>` : ''}${c.blocks ? `<span class="bbadge" title="geblokkeerd laatste 15 min">${c.blocks} ⛔</span>` : ''}</div>
+            <span class="muted small">${esc([c.entra?.owner ? c.name : null, c.ip, c.ssid].filter(Boolean).join(' · '))}</span></div>
+          <div class="cside">${c.bps ? `<b style="color:${rateColor(c.bps)}">${fmtRate(c.bps)}</b>` : ''}${c.blocks ? `<span class="bbadge" title="geblokkeerd laatste 15 min">${c.blocks} ⛔</span>` : ''}</div>
           </div><div class="cdetail hidden" data-for="${esc(c.ip)}"></div>`).join('')}</div>
-          <p class="muted small">Klik een client voor zijn verkeer en blokkeringen. Opvragen wordt gelogd.</p>` : '<p class="muted small">Geen clients bekend (synchroniseer Aruba/UniFi).</p>'}`;
+          <p class="muted small">${r.count} clients${r.entra?.at ? ` · ${owners} met eigenaar` : ''} · klik voor verkeer en blokkeringen (wordt gelogd).</p>` : '<p class="muted small">Geen clients bekend (synchroniseer Aruba/UniFi).</p>'}`;
+      if ($('goEntra')) $('goEntra').onclick = () => openSettings('data', 'entra');
+      if ($('cFilter')) $('cFilter').oninput = (e) => { const q = e.target.value.trim().toLowerCase(); $('clientsWrap').querySelectorAll('.crow').forEach((row) => { const hide = q && !row.dataset.q.includes(q); row.classList.toggle('hidden', hide); if (hide) row.nextElementSibling.classList.add('hidden'); }); };
       bindClients(d);
       if (state.pendingClient) { const ip = state.pendingClient; state.pendingClient = null; openClient(ip); $('clientsWrap').querySelector(`.crow[data-ip="${CSS.escape(ip)}"]`)?.scrollIntoView({ block: 'center' }); }
     } catch (e) { if ($('clientsWrap')) $('clientsWrap').innerHTML = `<p class="error small">${esc(e.message)}</p>`; }
@@ -506,10 +514,10 @@
     const m = state.mon, box = $('monWrap');
     if (!box || !m) return;
     const adm = isAdmin();
-    if (m.error) { box.innerHTML = `<h2 class="sub">Monitoring</h2><p class="error small">${esc(m.error)}</p>`; return; }
-    if (!m.sensors) { box.innerHTML = '<h2 class="sub">Monitoring</h2><p class="muted small">Laden…</p>'; return; }
+    if (m.error) { box.innerHTML = `<p class="error small">${esc(m.error)}</p>`; return; }
+    if (!m.sensors) { box.innerHTML = "<p class=\"muted small\">Laden…</p>"; return; }
     const sel = m.sensors.find((s) => s.id === m.sel);
-    box.innerHTML = `<h2 class="sub">Monitoring</h2>
+    box.innerHTML = `
       ${m.sensors.length ? `<div class="sensors">${m.sensors.map((s) => `<button class="sensor ${s.id === m.sel ? 'on' : ''}" data-s="${s.id}">${mDot(s.state)}<span class="sn">${esc(sensorName(s))}</span>
         <span class="sv">${s.kind === 'http' || s.kind === 'tcp' || s.kind === 'ping' ? fmtMs(s.value) : ''}</span><span class="su" title="uptime 24 u">${fmtPct(s.uptime24)}</span></button>`).join('')}</div>` : `<p class="muted small">Dit toestel wordt niet bewaakt.</p>`}
       ${sel ? `<div class="smoke-head"><span>${mDot(sel.state)}<b>${esc((MSTATE[sel.state] || MSTATE.unknown)[0])}</b> <span class="muted small">${esc(sel.message || '')} · sinds ${sinceTxt(sel.state_since)}${sel.method ? ` · ${esc(sel.method)}` : ''}</span></span>
@@ -754,17 +762,6 @@
     }
   }
 
-  function liveBlock(d) {
-    if (!state.traffic.updated) return '';
-    const tr = state.traffic.devices?.[d.id];
-    if (!tr) return `<div class="bigrate"><span class="v" style="color:var(--muted)">0</span><span class="muted">internetverkeer via dit toestel</span></div>`;
-    const clients = Array.isArray(tr.clients) ? tr.clients : null;
-    const n = clients ? clients.length : tr.clients;
-    return `<div class="bigrate"><span class="v" style="color:${rateColor(tr.bps)}">${fmtRate(tr.bps)}</span><span class="muted">naar internet${n ? `, ${n} clients` : ''}</span></div>
-      ${clients?.length ? `<table class="mini"><tr><th>Client</th><th>Toepassing</th><th class="num">Verkeer</th></tr>${clients.slice(0, 10).map((c) =>
-        `<tr><td>${esc(c.name || c.ip)}${c.name ? `<div class="sub">${esc(c.ip)}</div>` : ''}</td><td class="small">${esc((c.apps || []).join(', '))}</td><td class="num" style="color:${rateColor(c.bps)}">${fmtRate(c.bps)}</td></tr>`).join('')}</table>` : ''}`;
-  }
-
   function fmtMetric(k, v) {
     if (k === 'uptime_s') { const s = Number(v); return ['Uptime', s >= 86400 ? `${Math.floor(s / 86400)} d ${Math.floor((s % 86400) / 3600)} u` : s >= 3600 ? `${Math.floor(s / 3600)} u ${Math.floor((s % 3600) / 60)} min` : `${Math.round(s / 60)} min`]; }
     if (/_pct$/.test(k)) return [k.replace(/_pct$/, '').replace(/_/g, ' ').replace(/^cpu$/, 'CPU').replace(/^./, (c) => c.toUpperCase()), `${Math.round(Number(v) * 10) / 10} %`];
@@ -772,51 +769,89 @@
     return [k.replace(/_/g, ' ').replace(/^./, (c) => c.toUpperCase()), v];
   }
 
+  // Kerncijfers bovenaan (verkeer en clients van AP's/switches)
+  function liveBlock(d) {
+    const tr = state.traffic.devices?.[d.id];
+    const n = clientCount(d) || (Array.isArray(tr?.clients) ? tr.clients.length : tr?.clients) || 0;
+    return `<div class="dkpi"><span class="k">Internet</span><b style="color:${tr?.bps ? rateColor(tr.bps) : 'var(--muted)'}">${tr?.bps ? fmtRate(tr.bps) : '0'}</b></div>
+      <div class="dkpi"><span class="k">Clients</span><b>${n}</b></div>`;
+  }
+
+  function dtabsFor(d, hasOverview) {
+    const t = [];
+    if (d.type === 'camera') t.push(['beeld', 'Livebeeld']);
+    else if (d.type === 'ap') t.push(['clients', 'Clients']);
+    else if (hasOverview || !d.ip) t.push(['overzicht', 'Overzicht']);
+    if (d.ip) t.push(['monitoring', 'Monitoring']);
+    t.push(['gegevens', 'Gegevens']);
+    return t;
+  }
+
   function showDevice(d, keepExtras = false) {
     if (d.type === 'switch') return showSwitch(d, keepExtras);
     $('detail').classList.remove('wide');
+    const hasOverview = Object.values(d.metrics || {}).some((v) => v != null && v !== '') || linksOf(d.id).length || d.notes;
+    const tabs = dtabsFor(d, hasOverview);
+    state.dtabs = state.dtabs || {};
+    let tab = state.dtabs[d.type];
+    if (!tabs.some(([k]) => k === tab)) tab = tabs[0][0];
     const rows = FIELDS.filter(([k]) => d[k]).map(([k, l]) => `<dt>${l}</dt><dd>${esc(d[k])}</dd>`).join('');
     const extra = Object.entries(d.extra || {}).filter(([k, v]) => v != null && v !== '' && typeof v !== 'object' && !['syno_id', 'tabblad', 'unifi_id', 'site_id', 'live_at', 'poort_aantal', 'aruba_naam', 'rack_volgorde'].includes(k))
-      .map(([k, v]) => `<dt>${esc(k.replace(/_/g, ' '))}</dt><dd>${esc(v)}</dd>`).join('');
+      .map(([k, v]) => `<dt>${esc(k.replace(/_/g, ' ').replace(/^./, (c) => c.toUpperCase()))}</dt><dd>${esc(v)}</dd>`).join('');
     const metrics = Object.entries(d.metrics || {}).filter(([, v]) => v != null && v !== '')
       .map(([k, v]) => { const [l, val] = fmtMetric(k, v); return `<dt>${esc(l)}</dt><dd>${esc(val)}</dd>`; }).join('');
     const isSynoCam = d.type === 'camera' && d.extra?.syno_id;
-    const link = d.ip && ['shelly', 'loxone', 'sma', 'switch'].includes(d.type) ? `<a href="http://${esc(d.ip)}" target="_blank" rel="noopener noreferrer" style="color:var(--accent)">Webinterface openen</a>` : '';
+    const canLive = d.type === 'camera' && state.me.can_view_cameras && (isSynoCam || d.ip);
+    const link = d.ip && ['shelly', 'loxone', 'sma', 'modbus', 'ap'].includes(d.type) ? `<a class="weblink" href="http://${esc(d.ip)}" target="_blank" rel="noopener noreferrer">Webinterface openen ↗</a>` : '';
     const prev = keepExtras ? { snap: $('snapWrap')?.innerHTML, ports: $('portsWrap')?.innerHTML } : {};
     const keepClients = keepExtras && state.clientsFor === d.id ? $('clientsWrap')?.innerHTML : null;
+    const links = linksOf(d.id);
+    const linksHtml = links.length ? `<h2 class="sub">Verbonden met</h2><ul class="links">${links.map((l) => `<li data-dev="${l.other.id}">${stDot(l.other.status)}<span class="rdot" style="background:${(ROLES[l.kind === 'uplink' ? 'uplink' : typeRole(l.other.type)] || ROLES.overig).color}"></span>${esc(l.other.name)}${l.port ? ` <span class="muted small">poort ${esc(l.port)}</span>` : ''}${l.via.includes('live') ? '' : ' <span class="muted small">(Excel)</span>'}</li>`).join('')}</ul>` : '';
+    const pane = (k, html) => `<div class="dpane ${k === tab ? '' : 'hidden'}" data-p="${k}">${html}</div>`;
     $('detailBody').innerHTML = `
-      <h3>${badge(d.type)}${esc(d.name)}</h3>
-      <div class="muted small">${esc((TYPES[d.type] || TYPES.overig).one)}${d.room_code ? ' · lokaal ' + esc(d.room_code) : (d.x != null ? '' : ' · nog niet geplaatst')}${d.floor_id ? ' · ' + esc(floorName(d.floor_id)) : ''}</div>
-      <div class="row"><span class="pill">${stDot(d.status)}${esc(STATUS[d.status] || 'Onbekend')}${d.status_detail ? ' · ' + esc(d.status_detail) : ''}</span>
-        ${d.status_source ? `<span class="muted small">via ${esc(d.status_source)}${d.last_seen ? ', gezien ' + esc(fmtTime(d.last_seen)) : ''}</span>` : ''}</div>
-      ${['ap', 'switch'].includes(d.type) ? `<div id="liveWrap">${liveBlock(d)}</div>` : ''}
-      ${d.ip ? '<div id="monWrap"></div>' : ''}
-      ${d.type === 'ap' ? `<div id="clientsWrap">${keepClients || '<p class="muted small">Clients laden…</p>'}</div>` : ''}
-      ${d.auto_placed ? `<div class="note">Automatisch geplaatst op basis van de locatie in Excel. Klopt de plek?${isAdmin() ? ' Bevestig of versleep in Bewerken.' : ''}</div>` : ''}
-      <dl>${rows}${extra}</dl>
-      ${linksOf(d.id).length ? `<h2 class="sub">Verbonden met</h2><ul class="links">${linksOf(d.id).map((l) => `<li data-dev="${l.other.id}">${stDot(l.other.status)}<span class="rdot" style="background:${(ROLES[l.kind === 'uplink' ? 'uplink' : typeRole(l.other.type)] || ROLES.overig).color}"></span>${esc(l.other.name)}${l.port ? ` <span class="muted small">poort ${esc(l.port)}</span>` : ''}${l.via.includes('live') ? '' : ' <span class="muted small">(Excel)</span>'}</li>`).join('')}</ul>` : ''}
-      ${metrics ? `<h2 class="sub">Live waarden</h2><dl>${metrics}</dl>` : ''}
-      ${d.notes ? `<div class="note">${esc(d.notes)}</div>` : ''}
-      ${link}
-      <div class="row">
-        ${d.type === 'camera' && state.me.can_view_cameras && (isSynoCam || d.ip) ? '<button class="primary" id="aLive">Livebeeld</button>' : ''}
-        ${isSynoCam && state.me.can_view_cameras ? '<button class="ghost" id="aSnap">Snapshot</button>' : ''}
-        ${d.type === 'switch' ? '<button class="ghost" id="aRack">In rack tonen</button>' : ''}
-        ${d.type === 'switch' && d.serial ? '<button class="ghost" id="aPorts">Live poorten</button>' : ''}
+      <div class="dhead">
+        <h3>${badge(d.type)}${esc(d.name)}</h3>
+        <div class="muted small">${esc((TYPES[d.type] || TYPES.overig).one)}${d.room_code ? ' · lokaal ' + esc(d.room_code) : (d.x != null ? '' : ' · nog niet geplaatst')}${d.floor_id ? ' · ' + esc(floorName(d.floor_id)) : ''}${d.ip ? ' · ' + esc(d.ip) : ''}</div>
+        <div class="row"><span class="pill">${stDot(d.status)}${esc(STATUS[d.status] || 'Onbekend')}${d.status_detail && !/^online$/i.test(d.status_detail) ? ' · ' + esc(d.status_detail) : ''}</span>
+          ${d.status_source ? `<span class="muted small">via ${esc(d.status_source)}${d.last_seen ? ' · ' + esc(fmtTime(d.last_seen)) : ''}</span>` : ''}</div>
+        ${['ap', 'switch'].includes(d.type) ? `<div class="dkpis" id="liveWrap">${liveBlock(d)}</div>` : ''}
       </div>
-      <div id="snapWrap">${prev.snap || ''}</div><div id="portsWrap">${prev.ports || ''}</div>
-      ${isAdmin() ? `<div class="row">
-        ${d.auto_placed ? '<button class="primary" id="aConfirm">Plaats bevestigen</button>' : ''}
-        <button class="ghost" id="aEdit">Bewerken</button>
-        ${d.x != null ? '<button class="ghost" id="aUnplace">Van kaart halen</button>' : ''}
-      </div>` : ''}`;
+      <div class="dtabs">${tabs.map(([k, l]) => `<button data-t="${k}" class="${k === tab ? 'on' : ''}">${l}</button>`).join('')}</div>
+      ${d.type === 'camera' ? pane('beeld', `
+        <div class="row">${canLive ? '<button class="primary" id="aLive">Livebeeld</button>' : ''}${isSynoCam && state.me.can_view_cameras ? '<button class="ghost" id="aSnap">Snapshot</button>' : ''}</div>
+        ${!state.me.can_view_cameras ? '<p class="muted small">Je hebt geen rechten om camerabeelden te zien.</p>' : ''}
+        <div id="snapWrap">${prev.snap || ''}</div>`) : ''}
+      ${d.type === 'ap' ? pane('clients', `<div id="clientsWrap">${keepClients || '<p class="muted small">Clients laden…</p>'}</div>`) : ''}
+      ${tabs.some(([k]) => k === 'overzicht') ? pane('overzicht', `
+        ${metrics ? `<h2 class="sub">Live waarden</h2><dl>${metrics}</dl>` : ''}
+        ${linksHtml}
+        ${d.notes ? `<div class="note">${esc(d.notes)}</div>` : ''}
+        ${link}
+        ${!metrics && !linksHtml && !d.notes && !link ? '<p class="muted small">Geen live waarden. Zie Monitoring of Gegevens.</p>' : ''}`) : ''}
+      ${d.ip ? pane('monitoring', '<div id="monWrap"></div>') : ''}
+      ${pane('gegevens', `
+        ${d.auto_placed ? `<div class="note">Automatisch geplaatst op basis van de locatie in Excel. Klopt de plek?${isAdmin() ? ' Bevestig of versleep in Bewerken.' : ''}</div>` : ''}
+        <dl>${rows}${extra}</dl>
+        ${['camera', 'ap'].includes(d.type) ? `${metrics ? `<h2 class="sub">Live waarden</h2><dl>${metrics}</dl>` : ''}${linksHtml}${d.notes ? `<div class="note">${esc(d.notes)}</div>` : ''}${link}` : !tabs.some(([k]) => k === 'overzicht') ? link : ''}
+        <div id="portsWrap">${prev.ports || ''}</div>
+        ${isAdmin() ? `<div class="row">
+          ${d.auto_placed ? '<button class="primary" id="aConfirm">Plaats bevestigen</button>' : ''}
+          <button class="ghost" id="aEdit">Bewerken</button>
+          ${d.x != null ? '<button class="ghost" id="aUnplace">Van kaart halen</button>' : ''}
+        </div>` : ''}`)}`;
     $('detail').classList.remove('hidden');
+    $('detailBody').querySelectorAll('.dtabs button').forEach((b) => { b.onclick = () => {
+      state.dtabs[d.type] = b.dataset.t;
+      $('detailBody').querySelectorAll('.dtabs button').forEach((x) => x.classList.toggle('on', x === b));
+      $('detailBody').querySelectorAll('.dpane').forEach((p) => p.classList.toggle('hidden', p.dataset.p !== b.dataset.t));
+      if (b.dataset.t === 'monitoring') renderMon();
+    }; });
     $('detailBody').querySelectorAll('ul.links [data-dev]').forEach((c) => { c.onclick = () => select(Number(c.dataset.dev)); });
     if (d.type === 'ap') { if (keepClients) bindClients(d); else loadClients(d); }
     if (d.ip) { if (keepExtras && state.mon?.id === d.id) renderMon(); else loadMon(d); }
     if ($('aLive')) {
       $('aLive').onclick = () => (state.liveCam === d.id ? stopLive() || ($('aLive').textContent = 'Livebeeld') : startLive(d));
-      if (!keepExtras) startLive(d);
+      if (!keepExtras && tab === 'beeld') startLive(d);
     }
     if ($('aSnap')) $('aSnap').onclick = async () => {
       $('snapWrap').innerHTML = '<p class="muted small">Beeld ophalen…</p>';
@@ -827,15 +862,6 @@
         $('snapWrap').innerHTML = `<img class="snapshot" alt="Snapshot van ${esc(d.name)}" src="${url}"><p class="muted small">Opgevraagd ${new Date().toLocaleTimeString('nl-BE')}; deze opvraging wordt gelogd.</p>`;
       } catch (e) { $('snapWrap').innerHTML = `<p class="error small">${esc(e.message)}</p>`; }
     };
-    if ($('aPorts')) $('aPorts').onclick = async () => {
-      $('portsWrap').innerHTML = '<p class="muted small">Poorten ophalen…</p>';
-      try {
-        const ports = await api('GET', `/api/devices/${d.id}/ports`);
-        $('portsWrap').innerHTML = `<table class="mini"><tr><th>Poort</th><th>Status</th><th>VLAN</th><th>PoE</th><th>Buur</th></tr>${ports.map((p) =>
-          `<tr><td>${esc(p.port)}${p.naam ? ' ' + esc(p.naam) : ''}</td><td>${esc(p.status)}</td><td>${esc(p.vlan ?? '')}</td><td>${esc(p.poe ?? '')}</td><td>${esc(p.buur ?? '')}</td></tr>`).join('')}</table>`;
-      } catch (e) { $('portsWrap').innerHTML = `<p class="error small">${esc(e.message)}</p>`; }
-    };
-    if ($('aRack')) $('aRack').onclick = () => openRacks(d.id);
     if (!isAdmin()) return;
     if ($('aConfirm')) $('aConfirm').onclick = async () => replaceDevice(await api('PATCH', `/api/devices/${d.id}`, { confirm: true }));
     if ($('aUnplace')) $('aUnplace').onclick = async () => replaceDevice(await api('PATCH', `/api/devices/${d.id}`, { x: null }));
@@ -1201,7 +1227,7 @@
   }
 
   // ---------- modals ----------
-  function openModal(html) { $('modalBody').innerHTML = html; $('modal').classList.remove('hidden'); }
+  function openModal(html) { $('modalBody').innerHTML = html; $('modal').classList.remove('hidden', 'wide'); }
   function closeModal() { $('modal').classList.add('hidden'); $('modalBody').innerHTML = ''; }
   $('modalClose').onclick = closeModal;
   $('modal').addEventListener('click', (e) => { if (e.target === $('modal')) closeModal(); });
@@ -1232,12 +1258,13 @@
   };
 
   // ---------- instellingen ----------
-  $('settingsBtn').onclick = () => openSettings('integrations');
-  const TABS = { integrations: 'Koppelingen', general: 'Algemeen', users: 'Gebruikers', data: 'Gegevens', audit: 'Audit log' };
-  function openSettings(tab) {
-    openModal(`<h2>Instellingen</h2><div class="tabs">${Object.entries(TABS).map(([k, l]) => `<button data-tab="${k}" class="${k === tab ? 'on' : ''}">${l}</button>`).join('')}</div><div id="tabBody"></div>`);
-    $('modalBody').querySelectorAll('.tabs button').forEach((b) => { b.onclick = () => openSettings(b.dataset.tab); });
-    ({ integrations: tabIntegrations, general: tabGeneral, users: tabUsers, data: tabData, audit: tabAudit })[tab]();
+  $('settingsBtn').onclick = () => openSettings('overview');
+  const TABS = { overview: ['Overzicht', '◎'], integrations: ['Koppelingen', '⇄'], data: ['Importeren', '⤓'], general: ['Algemeen', '⚙'], users: ['Gebruikers', '👤'], audit: ['Audit log', '☰'] };
+  function openSettings(tab, focus) {
+    openModal(`<div class="set-layout"><nav class="set-nav"><h2>Instellingen</h2>${Object.entries(TABS).map(([k, [l, i]]) => `<button data-tab="${k}" class="${k === tab ? 'on' : ''}"><span class="ico">${i}</span>${l}</button>`).join('')}</nav><div id="tabBody" class="set-body"></div></div>`);
+    $('modal').classList.add('wide');
+    $('modalBody').querySelectorAll('.set-nav button').forEach((b) => { b.onclick = () => openSettings(b.dataset.tab); });
+    ({ overview: tabOverview, integrations: tabIntegrations, general: tabGeneral, users: tabUsers, data: tabData, audit: tabAudit })[tab](focus);
   }
 
   function fieldInput(f, v) {
@@ -1248,24 +1275,55 @@
     return `<label>${esc(f.label)}<input name="${f.key}" type="${f.type === 'number' ? 'number' : 'text'}" value="${esc(v)}"${ph}></label>`;
   }
 
-  async function tabIntegrations() {
+  const INT_GROUPS = [
+    ['Netwerk', ['aruba', 'unifi']], ['Firewall en verkeer', ['barracuda']], ["Camera's", ['synology', 'camdirect']],
+    ['Gebouwbeheer', ['shelly', 'loxone', 'modbus']], ['Meldingen', ['meldingen']],
+  ];
+  const intState = (i) => (!i.enabled ? ['uit', 'Uit'] : i.last_error ? ['err', 'Fout'] : i.last_ok || i.noSync ? ['ok', 'Actief'] : ['warn', 'Nog niet gesynchroniseerd']);
+
+  async function tabOverview() {
+    const [list, es, mon] = await Promise.all([api('GET', '/api/admin/integrations'), api('GET', '/api/entra/status').catch(() => ({})), api('GET', '/api/monitor').catch(() => null)]);
+    const on = list.filter((i) => i.enabled);
+    const errs = on.filter((i) => intState(i)[0] === 'err');
+    const card = (title, value, sub, cls, go, focus) => `<button class="ov-card ${cls}" data-go="${go}" ${focus ? `data-focus="${focus}"` : ''}><span class="t">${title}</span><b>${value}</b><span class="s">${sub}</span></button>`;
+    $('tabBody').innerHTML = `<h3 class="set-title">Overzicht</h3>
+      <div class="ov-grid">
+        ${card('Koppelingen', `${on.length} actief`, errs.length ? `${errs.length} met een fout: ${errs.map((i) => esc(i.name)).join(', ')}` : 'Geen fouten', errs.length ? 'bad' : 'good', 'integrations')}
+        ${card('Entra-toestellen', es.at ? `${es.count}` : 'Niet ingelezen', es.at ? `ingelezen ${es.age_days === 0 ? 'vandaag' : es.age_days + ' dagen geleden'}${es.age_days >= 7 ? ' · tijd voor een nieuwe export' : ''}` : 'Lees de CSV-export in om eigenaars te zien', !es.at || es.age_days >= 7 ? 'warn' : 'good', 'data', 'entra')}
+        ${mon ? card('Monitoring', `${mon.counts.down || 0} niet bereikbaar`, `${mon.counts.up || 0} in orde · ${mon.counts.warning || 0} waarschuwing${mon.enabled ? '' : ' · staat uit'}`, mon.counts.down ? 'bad' : mon.counts.warning ? 'warn' : 'good', 'general', 'monitor') : ''}
+        ${card('Toestellen', state.devices.length, `${state.devices.filter((d) => d.x == null).length} nog niet op de kaart`, 'neutral', 'data', 'excel')}
+      </div>
+      <h4 class="set-sub">Koppelingen</h4>
+      <div class="int-mini">${INT_GROUPS.flatMap(([, ids]) => ids).map((id) => list.find((i) => i.id === id)).filter(Boolean).map((i) => { const [c, t] = intState(i); return `<button class="int-chip ${c}" data-go="integrations" data-focus="${i.id}"><i></i>${esc(i.name)}<span>${t}</span></button>`; }).join('')}</div>`;
+    $('tabBody').querySelectorAll('[data-go]').forEach((b) => { b.onclick = () => openSettings(b.dataset.go, b.dataset.focus); });
+  }
+
+  async function tabIntegrations(focus) {
     const list = await api('GET', '/api/admin/integrations');
-    $('tabBody').innerHTML = `<p class="muted small">Wachtwoorden en tokens worden versleuteld bewaard en nooit terug naar de browser gestuurd. TDmap controleert daarnaast zelf de bereikbaarheid van elk toestel met een IP-adres (zie Algemeen).</p>` + list.map((i) => `
-      <form class="card" data-id="${i.id}">
-        <h3>${esc(i.name)} <label class="chk small" style="margin-left:auto"><input type="checkbox" name="__enabled" ${i.enabled ? 'checked' : ''}> Actief</label></h3>
-        <div class="desc">${esc(i.description)} ${esc(i.help || '')}</div>
-        <div class="grid2">${i.fields.map((f) => fieldInput(f, i.values[f.key])).join('')}</div>
-        <div class="row">
-          <button type="submit" class="primary">Opslaan</button>
-          <button type="button" class="ghost" data-act="test">Verbinding testen</button>
-          ${i.canSync ? '<button type="button" class="ghost" data-act="sync">Nu synchroniseren</button>' : ''}
-          <span class="muted small">${i.last_ok ? 'Laatst gelukt: ' + esc(fmtTime(i.last_ok)) : 'Nog niet gesynchroniseerd'}${i.last_result ? ' · ' + esc(i.last_result) : ''}</span>
-        </div>
-        ${i.last_error ? `<div class="result err">Laatste fout: ${esc(i.last_error)}</div>` : ''}
-        <div class="result" data-res></div>
-      </form>`).join('');
-    $('tabBody').querySelectorAll('form.card').forEach((form) => {
-      const def = list.find((x) => x.id === form.dataset.id);
+    const known = new Set(INT_GROUPS.flatMap(([, ids]) => ids));
+    const groups = [...INT_GROUPS, ['Overig', list.filter((i) => !known.has(i.id)).map((i) => i.id)]].filter(([, ids]) => ids.some((id) => list.some((i) => i.id === id)));
+    $('tabBody').innerHTML = `<h3 class="set-title">Koppelingen</h3><p class="muted small">Klik een koppeling om ze in te stellen. Wachtwoorden en tokens worden versleuteld bewaard en nooit terug naar de browser gestuurd.</p>`
+      + groups.map(([g, ids]) => `<h4 class="set-sub">${esc(g)}</h4>` + ids.map((id) => list.find((i) => i.id === id)).filter(Boolean).map((i) => { const [c, t] = intState(i); return `
+      <details class="int ${c}" data-id="${i.id}" ${focus === i.id ? 'open' : ''}>
+        <summary><i class="dot"></i><b>${esc(i.name)}</b><span class="muted small">${esc(i.description)}</span><span class="st">${t}</span></summary>
+        <form class="int-form">
+          ${i.help ? `<div class="desc">${esc(i.help)}</div>` : ''}
+          <label class="chk"><input type="checkbox" name="__enabled" ${i.enabled ? 'checked' : ''}> Koppeling actief</label>
+          <div class="grid2">${i.fields.map((f) => fieldInput(f, i.values[f.key])).join('')}</div>
+          <div class="row">
+            <button type="submit" class="primary">Opslaan</button>
+            <button type="button" class="ghost" data-act="test">Verbinding testen</button>
+            ${i.canSync && !i.noSync ? '<button type="button" class="ghost" data-act="sync">Nu synchroniseren</button>' : ''}
+          </div>
+          <div class="muted small">${i.last_ok ? 'Laatst gelukt: ' + esc(fmtTime(i.last_ok)) : ''}${i.last_result ? ' · ' + esc(i.last_result) : ''}</div>
+          ${i.last_error ? `<div class="result err">Laatste fout: ${esc(i.last_error)}</div>` : ''}
+          <div class="result" data-res></div>
+        </form>
+      </details>`; }).join('')).join('');
+    if (focus) $('tabBody').querySelector(`details[data-id="${focus}"]`)?.scrollIntoView({ block: 'start' });
+    $('tabBody').querySelectorAll('details.int').forEach((det) => {
+      const form = det.querySelector('form');
+      const def = list.find((x) => x.id === det.dataset.id);
       const res = form.querySelector('[data-res]');
       const say = (ok, msg) => { res.className = 'result ' + (ok ? 'ok' : 'err'); res.textContent = msg; };
       const collect = () => {
@@ -1281,17 +1339,25 @@
           await save();
           const r = await api('POST', `/api/admin/integrations/${def.id}/${b.dataset.act}`);
           say(true, r.message);
-          if (b.dataset.act === 'test' && def.id === 'barracuda') { const p = form.elements.sessions_path; if (p && /via (\S+):/.test(r.message)) p.value = /via (\S+):/.exec(r.message)[1]; }
           if (b.dataset.act === 'sync') { state.devices = await api('GET', '/api/devices'); renderAll(); refreshTraffic(); }
         } catch (err) { say(false, err.message); }
       }; });
     });
   }
 
-  async function tabGeneral() {
+  const GEN_GROUPS = [
+    ['App', ['app_name', 'session_hours']],
+    ['Beveiliging', ['login_max_attempts', 'password_min_length', 'audit_retention_days']],
+    ['Bereikbaarheid en monitoring', ['status_interval_sec', 'monitor_enabled', 'monitor_types', 'monitor_interval_sec', 'monitor_pings', 'monitor_warn_ms', 'monitor_warn_loss', 'monitor_down_after', 'monitor_raw_days']],
+    ['Netwerkweergave', ['vlan_rollen']],
+  ];
+  async function tabGeneral(focus) {
     const { schema, values } = await api('GET', '/api/admin/settings');
-    $('tabBody').innerHTML = `<form id="genForm" class="form" style="max-width:480px">${Object.entries(schema).map(([k, s]) => fieldInput({ key: k, label: s.label, type: s.type }, values[k])).join('')}
-      <div class="row"><button type="submit" class="primary">Opslaan</button></div><p class="result" id="genMsg"></p></form>`;
+    const known = new Set(GEN_GROUPS.flatMap(([, k]) => k));
+    const groups = [...GEN_GROUPS, ['Overig', Object.keys(schema).filter((k) => !known.has(k))]].filter(([, ks]) => ks.some((k) => schema[k]));
+    $('tabBody').innerHTML = `<h3 class="set-title">Algemeen</h3><form id="genForm">${groups.map(([g, ks]) => `<section class="gen-group" ${g.startsWith('Bereik') ? 'id="genMonitor"' : ''}><h4 class="set-sub">${esc(g)}</h4><div class="grid2">${ks.filter((k) => schema[k]).map((k) => fieldInput({ key: k, label: schema[k].label, type: schema[k].type }, values[k])).join('')}</div></section>`).join('')}
+      <div class="row sticky-save"><button type="submit" class="primary">Opslaan</button><span class="result" id="genMsg"></span></div></form>`;
+    if (focus === 'monitor') $('genMonitor')?.scrollIntoView({ block: 'start' });
     $('genForm').onsubmit = async (e) => {
       e.preventDefault();
       try { const v = await api('PUT', '/api/admin/settings', Object.fromEntries(new FormData(e.target))); setAppName(v.app_name); $('genMsg').className = 'result ok'; $('genMsg').textContent = 'Opgeslagen'; }
@@ -1342,28 +1408,50 @@
     };
   }
 
-  async function tabData() {
-    $('tabBody').innerHTML = `<div class="card"><h3>Excel importeren</h3>
-      <p class="desc">Lees <code>NetwerkVTIZ.xlsx</code> (opnieuw) in. Gegevens uit Excel worden bijgewerkt; posities, racks, bevestigingen, notities en Modbus-registers blijven behouden. De kolommen met gebruikersnamen en wachtwoorden worden nooit gelezen.</p>
-      <div class="row"><button id="impBtn" class="primary">Bestand kiezen…</button><span class="result" id="impMsg"></span></div></div>`;
-    $('impBtn').onclick = () => $('importFile').click();
-    $('tabBody').insertAdjacentHTML('beforeend', `<div class="card"><h3>AP-locaties</h3>
-      <p class="desc">Eén AP per regel: <code>naam;locatie;serienummer;opmerking</code> (puntkomma of tab). AP's worden herkend aan serienummer, naam of AP-nummer (ap52 = VTIKOBA_AP_52) en krijgen de officiële naam. Nog niet bevestigde plaatsen worden opnieuw bepaald.</p>
-      <textarea id="apList" class="code" rows="8" placeholder="VTIKOBA_AP_02;C109;CNPBKD53FD"></textarea>
-      <div class="row"><button id="apListBtn" class="primary">Inlezen</button><span class="result" id="apListMsg"></span></div></div>`);
+  async function tabData(focus) {
     let es = {}; try { es = await api('GET', '/api/entra/status'); } catch { /* */ }
-    $('tabBody').insertAdjacentHTML('beforeend', `<div class="card"><h3>Entra-toestellen (gebruiker ↔ laptop)</h3>
-      <p class="desc">Koppelt de hostnaam van een client aan de eigenaar, het model en de compliance uit Entra. Exporteer wekelijks in het Entra-portaal: <i>Toestellen › Alle toestellen › Toestellen downloaden</i> en lees het .csv-bestand hier in. Het vorige bestand wordt volledig vervangen. Enkel beheerders zien de namen; zoeken op een persoon wordt gelogd.</p>
-      <p class="${es.at && es.age_days >= 7 ? 'warn' : 'muted'}">${es.at ? `${es.count} toestellen van ${es.owners} gebruikers · ingelezen ${new Date(es.at).toLocaleDateString('nl-BE')} (${es.age_days === 0 ? 'vandaag' : es.age_days + ' dagen geleden'})${es.age_days >= 7 ? ' · tijd voor een nieuwe export' : ''}` : 'Nog niets ingelezen.'}</p>
-      <div class="row"><input type="file" id="entraFile" accept=".csv"><button id="entraBtn" class="primary">Inlezen</button><span class="result" id="entraMsg"></span></div></div>`);
-    $('entraBtn').onclick = async () => {
-      const f = $('entraFile').files[0], m = $('entraMsg');
-      if (!f) { m.className = 'result err'; m.textContent = 'Kies eerst het .csv-bestand'; return; }
+    const stale = !es.at || es.age_days >= 7;
+    $('tabBody').innerHTML = `<h3 class="set-title">Importeren</h3>
+      <div class="imp-grid">
+      <section class="imp ${stale ? 'warn' : ''}" id="impEntra">
+        <div class="imp-head"><span class="imp-ico">👤</span><div><h4>Entra-toestellen</h4><span class="muted small">Wekelijks · eigenaar van elke laptop</span></div></div>
+        <p class="imp-status ${stale ? 'warn' : 'ok'}">${es.at ? `${es.count} toestellen van ${es.owners} gebruikers · ${es.age_days === 0 ? 'vandaag' : es.age_days + ' dagen geleden'} ingelezen` : 'Nog niets ingelezen'}</p>
+        <ol class="small"><li>Entra-portaal › <b>Toestellen › Alle toestellen</b></li><li><b>Toestellen downloaden</b> (CSV)</li><li>Sleep het bestand hieronder of klik om te kiezen</li></ol>
+        <label class="drop" id="entraDrop"><input type="file" id="entraFile" accept=".csv" hidden><span>CSV hierheen slepen of <u>kiezen</u></span></label>
+        <span class="result" id="entraMsg"></span>
+        <p class="muted small">Vervangt het vorige bestand. Enkel beheerders zien namen; zoeken op een persoon wordt gelogd.</p>
+      </section>
+      <section class="imp" id="impExcel">
+        <div class="imp-head"><span class="imp-ico">▦</span><div><h4>Netwerk-Excel</h4><span class="muted small">NetwerkVTIZ.xlsx · toestellen, switches, patchpanelen</span></div></div>
+        <p class="muted small">Gegevens worden bijgewerkt; posities, racks, bevestigingen, notities en Modbus-registers blijven behouden. Gebruikersnamen en wachtwoorden worden nooit gelezen.</p>
+        <label class="drop" id="excelDrop"><span>Excel hierheen slepen of <u>kiezen</u></span></label>
+        <span class="result" id="impMsg"></span>
+      </section>
+      <section class="imp" id="impAp">
+        <div class="imp-head"><span class="imp-ico">⌖</span><div><h4>AP-locaties</h4><span class="muted small">naam;locatie;serienummer;opmerking</span></div></div>
+        <textarea id="apList" class="code" rows="5" placeholder="VTIKOBA_AP_02;C109;CNPBKD53FD"></textarea>
+        <div class="row"><button id="apListBtn" class="primary">Inlezen</button><span class="result" id="apListMsg"></span></div>
+      </section>
+      </div>`;
+    const target = { entra: 'impEntra', excel: 'impExcel', ap: 'impAp' }[focus];
+    if (target) $(target).classList.add('flash');
+    const upEntra = async (f) => {
+      const m = $('entraMsg');
+      if (!f || !/\.csv$/i.test(f.name)) { m.className = 'result err'; m.textContent = 'Kies het .csv-bestand uit Entra'; return; }
       const fd = new FormData(); fd.append('file', f);
       m.className = 'result'; m.textContent = 'Bezig…';
-      try { const r = await api('POST', '/api/import/entra', fd); m.className = 'result ok'; m.textContent = `${r.count} toestellen van ${r.owners} gebruikers ingelezen.`; }
+      try { const r = await api('POST', '/api/import/entra', fd); m.className = 'result ok'; m.textContent = `${r.count} toestellen van ${r.owners} gebruikers ingelezen.`; setTimeout(() => { if ($('impEntra')) openSettings('data'); }, 1800); }
       catch (e) { m.className = 'result err'; m.textContent = e.message; }
     };
+    $('entraFile').onchange = (e) => upEntra(e.target.files[0]);
+    const dropZone = (el, onFile) => {
+      el.ondragover = (e) => { e.preventDefault(); el.classList.add('over'); };
+      el.ondragleave = () => el.classList.remove('over');
+      el.ondrop = (e) => { e.preventDefault(); el.classList.remove('over'); if (e.dataTransfer.files[0]) onFile(e.dataTransfer.files[0]); };
+    };
+    dropZone($('entraDrop'), upEntra);
+    $('excelDrop').onclick = () => $('importFile').click();
+    dropZone($('excelDrop'), (f) => { const dt = new DataTransfer(); dt.items.add(f); $('importFile').files = dt.files; $('importFile').dispatchEvent(new Event('change')); });
     $('apListBtn').onclick = async () => {
       const m = $('apListMsg');
       try {
