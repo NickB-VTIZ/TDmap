@@ -1,5 +1,11 @@
 # Wijzigingen
 
+## [0.17.0]
+- Toestellen verwijderen: ze komen niet terug bij een volgende Excel-import of synchronisatie (terugzetten via Instellingen › Opschonen).
+- Samenvoegen: twee toestellen worden er één (bv. "Camera ZB" uit Excel = "Ziekenboeg" uit Surveillance Station). Latere imports van beide bronnen werken dat ene toestel bij; de andere naam blijft als alias.
+- Instellingen › Opschonen: voorstellen voor dubbels op basis van IP, MAC, serienummer, afkortingen ("ZB" ↔ "Ziekenboeg") en lokaal.
+- Offline toestellen negeren tot een datum, met reden: tellen niet mee bij offline, monitoring en meldingen.
+
 ## [0.16.0]
 - Racks op de kaart in plaats van losse switches. Met de muis erover zie je de inhoud: switches met status, poorten up, clients en verkeer, plus de patchpanelen. Klik om het rack te openen.
 - Positie van een rack: zelf slepen in Bewerken, anders afgeleid uit het lokaal van het rack, de geplaatste switches of de racknaam (gestreepte rand = afgeleid).

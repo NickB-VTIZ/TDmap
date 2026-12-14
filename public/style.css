@@ -416,3 +416,19 @@ table.mini .sub { color: var(--muted); font-size: 11px; }
 .rtip .sub { color: var(--muted); font-size: 11px; }
 .rtip-f { margin-top: 6px; color: var(--ink); font-size: 12px; }
 .rtip td:nth-child(2) { min-width: 170px; }
+
+/* negeren, samenvoegen, opschonen */
+.st-ignored { background: repeating-linear-gradient(45deg, #9aa5b1 0 2px, #d5dbe1 2px 4px); }
+.dev.ignored .core { filter: grayscale(.85) opacity(.6); }
+.pill.ign { background: #eef1f4; color: #55606c; }
+.linkbtn.small { font-size: 12.5px; }
+.merge-pair { display: grid; grid-template-columns: 1fr auto 1fr; gap: 10px; align-items: center; margin: 8px 0 12px; }
+.mp { border: 1px solid #e3e8ee; border-radius: 10px; padding: 9px 12px; background: #fff; display: grid; gap: 2px; min-width: 0; }
+.mp b { overflow: hidden; text-overflow: ellipsis; }
+.mp-plus { font-size: 20px; color: var(--muted); font-weight: 700; }
+.dup { border: 1px solid #e6ebf0; border-radius: 12px; padding: 4px 12px 10px; margin-bottom: 10px; background: #fafbfc; }
+.dup .merge-pair { margin-bottom: 6px; }
+.dup-f { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.score { background: color-mix(in srgb, var(--accent) 12%, #fff); color: var(--accent); font-weight: 700; font-size: 12px; border-radius: 10px; padding: 2px 8px; }
+.mg-list { max-height: 46vh; overflow: auto; }
+.row-btn .score { margin-left: auto; }

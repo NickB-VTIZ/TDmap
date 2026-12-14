@@ -24,7 +24,8 @@ app.use(sec.csrf);
 const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 20 * 1024 * 1024, files: 1 } });
 const TYPES = ['camera', 'ap', 'switch', 'shelly', 'loxone', 'modbus', 'sma', 'overig'];
 const J = (s) => { try { return s ? JSON.parse(s) : {}; } catch { return {}; } };
-const rowOut = (d) => ({ ...d, extra: J(d.extra), metrics: d.metrics ? J(d.metrics) : null, auto_placed: !!d.auto_placed });
+const dedupe = require('./dedupe');
+const rowOut = (d) => ({ ...d, extra: J(d.extra), metrics: d.metrics ? J(d.metrics) : null, auto_placed: !!d.auto_placed, ignored: dedupe.isIgnored(d) });
 const wrap = (fn) => (req, res) => Promise.resolve(fn(req, res)).catch((e) => res.status(e.status || 500).json({ error: e.message }));
 
 function nearestRoom(floorId, x, y) {
@@ -98,11 +99,41 @@ app.patch('/api/devices/:id', sec.requireUser, sec.requireAdmin, (req, res) => {
   res.json(rowOut(db.prepare('SELECT * FROM devices WHERE id = ?').get(id)));
 });
 
+// Verwijderen: bronsleutels worden onthouden zodat een import of synchronisatie het toestel niet terugbrengt
 app.delete('/api/devices/:id', sec.requireUser, sec.requireAdmin, (req, res) => {
-  const d = db.prepare('SELECT name FROM devices WHERE id = ?').get(Number(req.params.id));
-  db.prepare('DELETE FROM devices WHERE id = ?').run(Number(req.params.id));
-  if (d) audit.log(req, 'device_deleted', d.name);
+  const d = dedupe.remove(Number(req.params.id));
+  if (d) audit.log(req, 'device_deleted', d.name, d.source_key || null);
   res.json({ ok: true });
+});
+// Samenvoegen: :id blijft, drop verdwijnt; latere imports van drop werken :id bij
+app.post('/api/devices/:id/merge', sec.requireUser, sec.requireAdmin, (req, res) => {
+  const keepId = Number(req.params.id), dropId = Number(req.body?.drop);
+  const names = db.prepare('SELECT id, name FROM devices WHERE id IN (?, ?)').all(keepId, dropId);
+  try {
+    const d = dedupe.merge(keepId, dropId, req.body?.name);
+    audit.log(req, 'device_merged', d.name, names.map((x) => x.name).join(' + '));
+    res.json(rowOut(d));
+  } catch (e) { res.status(400).json({ error: e.message }); }
+});
+// Offline negeren tot een datum (null = opheffen)
+app.post('/api/devices/:id/ignore', sec.requireUser, sec.requireAdmin, (req, res) => {
+  const d = db.prepare('SELECT * FROM devices WHERE id = ?').get(Number(req.params.id));
+  if (!d) return res.status(404).json({ error: 'Niet gevonden' });
+  const until = req.body?.until ? new Date(req.body.until) : null;
+  if (until && (Number.isNaN(+until) || until < new Date())) return res.status(400).json({ error: 'Kies een datum in de toekomst' });
+  const iso = until ? until.toISOString().replace('T', ' ').slice(0, 19) : null;
+  db.prepare('UPDATE devices SET ignore_until = ?, ignore_reason = ? WHERE id = ?').run(iso, until ? String(req.body.reason || '').slice(0, 200) || null : null, d.id);
+  audit.log(req, until ? 'device_ignored' : 'device_unignored', d.name, until ? `tot ${iso}${req.body.reason ? ' · ' + req.body.reason : ''}` : null);
+  res.json(rowOut(db.prepare('SELECT * FROM devices WHERE id = ?').get(d.id)));
+});
+// Opschonen: mogelijke dubbels en verwijderde toestellen
+app.get('/api/admin/duplicates', sec.requireUser, sec.requireAdmin, (req, res) => res.json(dedupe.suggestions()));
+app.post('/api/admin/duplicates/dismiss', sec.requireUser, sec.requireAdmin, (req, res) => { dedupe.dismiss(Number(req.body?.a), Number(req.body?.b)); res.json({ ok: true }); });
+app.get('/api/admin/deleted', sec.requireUser, sec.requireAdmin, (req, res) => res.json(dedupe.deletedList()));
+app.post('/api/admin/deleted/restore', sec.requireUser, sec.requireAdmin, (req, res) => {
+  dedupe.restore(String(req.body?.source_key || ''));
+  audit.log(req, 'device_restored', String(req.body?.source_key || ''));
+  res.json({ ok: true, hint: 'Komt terug bij de volgende import of synchronisatie.' });
 });
 
 app.post('/api/import', sec.requireUser, sec.requireAdmin, upload.single('file'), wrap(async (req, res) => {

@@ -232,15 +232,17 @@ function sensorOut(s) {
 }
 
 function overview() {
-  const list = db.prepare(`SELECT s.*, d.name device_name, d.type device_type, d.room_code, d.gebouw, d.ip FROM sensors s JOIN devices d ON d.id = s.device_id`).all();
+  const list = db.prepare(`SELECT s.*, d.name device_name, d.type device_type, d.room_code, d.gebouw, d.ip, d.ignore_until, d.ignore_reason FROM sensors s JOIN devices d ON d.id = s.device_id`).all();
+  const isIgnored = require('./dedupe').isIgnored;
   const spark = db.prepare('SELECT p50, lost, n FROM mon_raw WHERE sensor_id = ? ORDER BY t DESC LIMIT 40');
-  const counts = { up: 0, warning: 0, down: 0, paused: 0, unknown: 0 };
+  const counts = { up: 0, warning: 0, down: 0, paused: 0, unknown: 0, ignored: 0 };
   const out = list.map((s) => {
-    const st = s.enabled ? s.state : 'paused';
+    let st = s.enabled ? s.state : 'paused';
+    if (st !== 'up' && st !== 'paused' && isIgnored(s)) st = 'ignored';
     counts[st] = (counts[st] || 0) + 1;
     return { ...sensorOut({ ...s, state: st }), spark: spark.all(s.id).reverse() };
   });
-  const order = { down: 0, warning: 1, unknown: 2, up: 3, paused: 4 };
+  const order = { down: 0, warning: 1, unknown: 2, up: 3, ignored: 4, paused: 5 };
   out.sort((a, b) => order[a.state] - order[b.state] || String(a.device_name).localeCompare(String(b.device_name), 'nl', { numeric: true }));
   return { enabled: !!settings.get('monitor_enabled'), icmp: icmpOk, interval: settings.get('monitor_interval_sec'), counts, sensors: out,
     events: db.prepare(`SELECT e.*, d.name device_name, s.kind, s.target FROM mon_events e LEFT JOIN devices d ON d.id = e.device_id LEFT JOIN sensors s ON s.id = e.sensor_id ORDER BY e.t DESC LIMIT 50`).all() };

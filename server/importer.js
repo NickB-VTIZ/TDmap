@@ -270,8 +270,20 @@ async function importWorkbook(buffer) {
       rack=COALESCE(devices.rack, excluded.rack),
       extra=json_patch(COALESCE(devices.extra, '{}'), excluded.extra), updated_at=datetime('now')`);
   let n = 0;
+  const dedupe = require('./dedupe');
   db.transaction(() => {
     for (const d of devices) {
+      // verwijderd of samengevoegd met een ander toestel (bv. "Camera ZB" = "Ziekenboeg" uit Surveillance Station)
+      const rz = dedupe.resolve(d.source_key);
+      if (rz?.deleted) continue;
+      if (rz?.id) {
+        const fill = cols.filter((c) => !['name', 'type'].includes(c));
+        db.prepare(`UPDATE devices SET ${fill.map((c) => `${c} = COALESCE(@${c}, ${c})`).join(', ')}, rack = COALESCE(rack, @rack),
+          extra = json_patch(COALESCE(extra, '{}'), @extra), updated_at = datetime('now') WHERE id = @id`)
+          .run({ ...Object.fromEntries(fill.map((c) => [c, d[c] ?? null])), rack: d.rack || null, extra: JSON.stringify({ ...(d.extra || {}), excel_naam: d.name }), id: rz.id });
+        n++;
+        continue;
+      }
       // Switch uit Excel die Aruba al kent onder een andere naam (zelfde IP): gegevens samenvoegen i.p.v. een dubbel toestel
       if (d.type === 'switch' && d.ip) {
         const twin = db.prepare(`SELECT * FROM devices WHERE type = 'switch' AND ip = ? AND (source_key IS NULL OR source_key != ?)`).get(d.ip, d.source_key);
@@ -340,6 +352,8 @@ function importApList(text) {
           .run(name, serial || null, locatie || null, gebouw, opmerking || null, d.id);
         if (d.auto_placed && locatie && d.locatie !== locatie) reset.push(d.id); // onbevestigde plaats opnieuw bepalen
         updated++;
+      } else if (require('./dedupe').resolve(serial ? `aruba:${serial}` : `aplist:${norm(name)}`)?.deleted) {
+        continue;
       } else {
         const info = db.prepare(`INSERT INTO devices (source_key, type, name, serial, locatie, gebouw, notes, merk) VALUES (?, 'ap', ?, ?, ?, ?, ?, 'Aruba')`)
           .run(serial ? `aruba:${serial}` : `aplist:${norm(name)}`, name, serial || null, locatie || null, gebouw, opmerking || null);

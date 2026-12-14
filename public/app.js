@@ -12,7 +12,9 @@
     sma: { label: 'SMA', one: 'SMA-omvormer', color: 'var(--t-sma)', icon: '<circle cx="12" cy="12" r="4" fill="currentColor"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M5 5l2 2M17 17l2 2M5 19l2-2M17 7l2-2" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/>' },
     overig: { label: 'Overig', one: 'Toestel', color: 'var(--t-overig)', icon: '<circle cx="12" cy="12" r="5" fill="currentColor"/>' },
   };
-  const STATUS = { online: 'Online', offline: 'Offline', warning: 'Waarschuwing', unknown: 'Onbekend' };
+  const STATUS = { online: 'Online', offline: 'Offline', warning: 'Waarschuwing', unknown: 'Onbekend', ignored: 'Genegeerd' };
+  // effectieve status: offline/onbekend maar bewust genegeerd → 'ignored'
+  const effSt = (d) => (d?.ignored && d.status !== 'online' ? 'ignored' : d?.status in STATUS ? d.status : 'unknown');
   const FIELDS = [
     ['ip', 'IP-adres'], ['mac', 'MAC'], ['serial', 'Serienummer'], ['merk', 'Merk'], ['model', 'Model'], ['protocol', 'Protocol'],
     ['functie', 'Functie'], ['gebouw', 'Gebouw'], ['locatie', 'Locatie (Excel)'], ['room_code', 'Lokaal op kaart'],
@@ -244,14 +246,14 @@
   function markerIcon(d) {
     const tr = state.showTraffic ? state.traffic.devices?.[d.id] : null;
     const bps = tr?.bps || 0;
-    const cls = ['dev', d.extra?.netwerk ? 'net2' : '', d.auto_placed ? 'auto' : '', state.selected === d.id ? 'sel' : '', d.status === 'offline' ? 'offline' : ''].join(' ');
+    const cls = ['dev', d.extra?.netwerk ? 'net2' : '', d.auto_placed ? 'auto' : '', state.selected === d.id ? 'sel' : '', effSt(d) === 'offline' ? 'offline' : '', effSt(d) === 'ignored' ? 'ignored' : ''].join(' ');
     const rank = state.rank.get(d.id);
     const rate = rank && bps >= 1e5 ? `<span class="rate" style="--c:${rateColor(bps)}"><b>#${rank}</b>${fmtRate(bps)}</span>` : '';
     const lbl = state.showLabels ? `<span class="lbl">${esc(d.name)}</span>` : '';
     const n = clientCount(d);
     const cnt = state.showClients && n ? `<span class="cnt" title="${n} verbonden clients">${n > 999 ? '999+' : n}</span>` : '';
     return L.divIcon({ className: '', iconSize: [30, 30], iconAnchor: [15, 15],
-      html: `<div class="${cls}"><span class="core" style="background:${tColor(d.type)}">${svg(d.type)}</span><span class="st st-${esc(d.status || 'unknown')}"></span>${cnt}${rate}${lbl}</div>` });
+      html: `<div class="${cls}"><span class="core" style="background:${tColor(d.type)}">${svg(d.type)}</span><span class="st st-${esc(effSt(d))}"></span>${cnt}${rate}${lbl}</div>` });
   }
 
   function clientCount(d) {
@@ -484,7 +486,7 @@
 
 
   // ---------- monitoring (PRTG / SmokePing) ----------
-  const MSTATE = { up: ['In orde', '#2e9e57'], warning: ['Waarschuwing', '#f0a020'], down: ['Niet bereikbaar', '#e53935'], paused: ['Gepauzeerd', '#9aa5b1'], unknown: ['Onbekend', '#c3ccd5'] };
+  const MSTATE = { up: ['In orde', '#2e9e57'], warning: ['Waarschuwing', '#f0a020'], down: ['Niet bereikbaar', '#e53935'], ignored: ['Genegeerd', '#8d99a6'], paused: ['Gepauzeerd', '#9aa5b1'], unknown: ['Onbekend', '#c3ccd5'] };
   const sensorName = (s) => (s.kind === 'ping' ? 'Ping' : s.kind === 'tcp' ? `Poort ${s.target}` : s.target.replace(/^https?:\/\//, ''));
   const fmtMs = (v) => (v == null ? "–" : v < 1 ? `${v.toFixed(2)} ms` : v < 10 ? `${v.toFixed(1)} ms` : `${Math.round(v)} ms`);
   const fmtPct = (v) => (v == null ? '–' : `${v >= 99.95 ? 100 : v.toFixed(v >= 99 ? 2 : 1)} %`);
@@ -618,7 +620,7 @@
 
   // --- overzicht ---
   let monTimer = null, monData = null;
-  const monFilter = { q: '', states: new Set(['down', 'warning', 'unknown', 'up', 'paused']) };
+  const monFilter = { q: '', states: new Set(['down', 'warning', 'unknown', 'up', 'ignored', 'paused']) };
   async function openMonitor() {
     $('monitor').classList.remove('hidden');
     await refreshMonitor();
@@ -629,7 +631,7 @@
     try { monData = await api('GET', '/api/monitor'); } catch (e) { $('monTable').innerHTML = `<tr><td class="error">${esc(e.message)}</td></tr>`; return; }
     updateMonBadge(monData.counts);
     const c = monData.counts;
-    $('monTiles').innerHTML = ['down', 'warning', 'up', 'paused', 'unknown'].map((k) => `<button class="mtile ${monFilter.states.size === 1 && monFilter.states.has(k) ? 'on' : ''}" data-st="${k}" style="--c:${MSTATE[k][1]}"><b>${c[k] || 0}</b><span>${MSTATE[k][0]}</span></button>`).join('')
+    $('monTiles').innerHTML = ['down', 'warning', 'up', 'ignored', 'paused', 'unknown'].map((k) => `<button class="mtile ${monFilter.states.size === 1 && monFilter.states.has(k) ? 'on' : ''}" data-st="${k}" style="--c:${MSTATE[k][1]}"><b>${c[k] || 0}</b><span>${MSTATE[k][0]}</span></button>`).join('')
       + `<span class="muted small mon-meta">${monData.enabled ? `elke ${monData.interval} s` : 'monitoring staat uit (Instellingen)'}${monData.icmp === false ? ' · ICMP niet toegestaan, TCP-ping gebruikt' : ''}</span>`;
     $('monTiles').querySelectorAll('[data-st]').forEach((b) => { b.onclick = () => { const k = b.dataset.st; monFilter.states = monFilter.states.size === 1 && monFilter.states.has(k) ? new Set(Object.keys(MSTATE)) : new Set([k]); refreshMonitorView(); }; });
     $('monSearch').oninput = (e) => { monFilter.q = e.target.value.trim().toLowerCase(); refreshMonitorView(); };
@@ -705,7 +707,8 @@
   const RACK_SVG = '<svg viewBox="0 0 24 24" width="15" height="15"><rect x="5" y="2.5" width="14" height="19" rx="1.5" fill="none" stroke="currentColor" stroke-width="2"/><path d="M8 7h8M8 11h8M8 15h8" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>';
   function rackState(r) {
     const sws = r.switches.map(byId).filter(Boolean);
-    const st = sws.some((s) => s.status === 'offline') ? 'offline' : sws.some((s) => s.status === 'warning') ? 'warning' : sws.some((s) => s.status === 'online') ? 'online' : 'unknown';
+    const es = sws.map(effSt);
+    const st = es.includes('offline') ? 'offline' : es.includes('warning') ? 'warning' : es.includes('online') ? 'online' : es.includes('ignored') ? 'ignored' : 'unknown';
     return { sws, st };
   }
   function rackIcon(r) {
@@ -737,7 +740,7 @@
     for (const r of state.rackMap) {
       if (!r.pos || r.pos.floor_id !== state.floor.id) continue;
       const { sws, st } = rackState(r);
-      if (sws.length && !sws.some((s) => state.statusFilter.has(s.status in STATUS ? s.status : 'unknown'))) continue;
+      if (sws.length && !sws.some((s) => state.statusFilter.has(effSt(s)))) continue;
       if (!sws.length && !state.statusFilter.has(st)) continue;
       const m = L.marker(toLL(r.pos.x, r.pos.y), { icon: rackIcon(r), draggable: state.editing, riseOnHover: true, title: '' });
       m.bindTooltip(rackTip(r), { direction: 'top', offset: [0, -18], className: 'rack-tt', opacity: 1 });
@@ -756,6 +759,96 @@
     } catch (e) { toast(e.message); renderAll(); }
   }
 
+  // ---------- negeren, samenvoegen, verwijderen ----------
+  const fmtDate = (s) => (s ? new Date(String(s).replace(' ', 'T') + (String(s).endsWith('Z') ? '' : 'Z')).toLocaleString('nl-BE', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' }) : '');
+  function statusPill(d) {
+    const st = effSt(d);
+    const ig = st === 'ignored';
+    return `<span class="pill ${ig ? 'ign' : ''}">${stDot(st)}${ig ? `Genegeerd tot ${esc(fmtDate(d.ignore_until))}` : esc(STATUS[d.status] || 'Onbekend')}${!ig && d.status_detail && !/^online$/i.test(d.status_detail) ? ' · ' + esc(d.status_detail) : ''}${ig ? ` · ${esc(STATUS[d.status] || 'onbekend').toLowerCase()}${d.ignore_reason ? ' · ' + esc(d.ignore_reason) : ''}` : ''}</span>
+      ${isAdmin() ? (d.ignored ? `<button class="linkbtn small" data-ign="off">Opheffen</button>` : d.status !== 'online' ? `<button class="linkbtn small" data-ign="on">Negeren…</button>` : '') : ''}`;
+  }
+  function bindIgnore(d) {
+    $('detailBody').querySelectorAll('[data-ign]').forEach((b) => { b.onclick = async () => {
+      if (b.dataset.ign === 'off') { replaceDevice(await api('POST', `/api/devices/${d.id}/ignore`, { until: null })); toast(`${d.name} wordt weer bewaakt`); return; }
+      ignoreForm(d);
+    }; });
+  }
+  function ignoreForm(d) {
+    const opts = [['1d', '1 dag'], ['7d', '1 week'], ['30d', '1 maand'], ['90d', '3 maanden'], ['365d', '1 jaar']];
+    const def = new Date(Date.now() + 7 * 86400e3); def.setMinutes(0, 0, 0);
+    const local = (dt) => new Date(dt.getTime() - dt.getTimezoneOffset() * 60e3).toISOString().slice(0, 16);
+    openModal(`<h2>${esc(d.name)} negeren</h2>
+      <p class="muted">Het toestel telt niet mee bij offline, monitoring en meldingen tot de gekozen datum. Daarna wordt het weer gewoon bewaakt.</p>
+      <form id="ignF" class="form" style="max-width:460px">
+        <div class="chips">${opts.map(([k, l], i) => `<button type="button" class="chip ${i === 1 ? 'on' : ''}" data-d="${k}">${l}</button>`).join('')}</div>
+        <label>Tot<input type="datetime-local" name="until" required value="${local(def)}"></label>
+        <label>Reden (optioneel)<input name="reason" maxlength="200" placeholder="bv. defect, wacht op vervanging"></label>
+        <div class="row"><button class="primary">Negeren</button></div><p class="result" id="ignMsg"></p>
+      </form>`);
+    $('ignF').querySelectorAll('[data-d]').forEach((b) => { b.onclick = () => {
+      $('ignF').querySelectorAll('[data-d]').forEach((x) => x.classList.toggle('on', x === b));
+      const dt = new Date(Date.now() + parseInt(b.dataset.d, 10) * 86400e3); dt.setMinutes(0, 0, 0);
+      $('ignF').until.value = local(dt);
+    }; });
+    $('ignF').onsubmit = async (e) => {
+      e.preventDefault();
+      try {
+        const upd = await api('POST', `/api/devices/${d.id}/ignore`, { until: new Date(e.target.until.value).toISOString(), reason: e.target.reason.value });
+        closeModal(); replaceDevice(upd); toast(`${d.name} genegeerd tot ${fmtDate(upd.ignore_until)}`);
+      } catch (err) { $('ignMsg').className = 'result err'; $('ignMsg').textContent = err.message; }
+    };
+  }
+
+  async function mergeForm(d) {
+    openModal(`<h2>${esc(d.name)} samenvoegen</h2><p class="muted">Kies het toestel dat hetzelfde is. Alles komt samen in één toestel; latere imports en synchronisaties van beide bronnen werken dat ene toestel bij.</p><div id="mgBody"><p class="muted small">Zoeken…</p></div>`);
+    let sugg = [];
+    try { sugg = (await api('GET', '/api/admin/duplicates')).filter((p) => p.a.id === d.id || p.b.id === d.id).map((p) => ({ dev: p.a.id === d.id ? p.b : p.a, score: p.score, why: p.why })); } catch { /* */ }
+    const card = (o, s) => `<button class="row-btn" data-id="${o.id}">${badge(o.type)}<div style="flex:1"><b>${esc(o.name)}</b><div class="muted small">${esc([TYPES[o.type]?.one, o.ip, o.locatie, o.room_code && 'lokaal ' + o.room_code, o.merk].filter(Boolean).join(' · '))}</div></div>${s ? `<span class="score" title="${esc(s.why.join(', '))}">${s.score}%</span>` : ''}</button>`;
+    const draw = (q = '') => {
+      const others = state.devices.filter((o) => o.id !== d.id && (o.type === d.type || o.type === 'overig' || d.type === 'overig') && (!q || `${o.name} ${o.ip || ''} ${o.locatie || ''} ${o.room_code || ''}`.toLowerCase().includes(q)))
+        .sort((a, b) => a.name.localeCompare(b.name, 'nl', { numeric: true })).slice(0, 40);
+      $('mgBody').innerHTML = `${sugg.length ? `<h4 class="set-sub">Voorstellen</h4>${sugg.map((s) => card(s.dev, s)).join('')}` : ''}
+        <h4 class="set-sub">Alle ${esc(TYPES[d.type]?.label.toLowerCase() || 'toestellen')}</h4><input id="mgQ" placeholder="Zoek op naam, IP, locatie…" value="${esc(q)}" style="width:100%;margin-bottom:8px">
+        <div class="mg-list">${others.map((o) => card(o)).join('') || '<p class="muted small">Niets gevonden.</p>'}</div>`;
+      $('mgQ').oninput = (e) => { const v = e.target.value; draw(v.toLowerCase()); $('mgQ').focus(); $('mgQ').setSelectionRange(v.length, v.length); };
+      $('mgBody').querySelectorAll('[data-id]').forEach((b) => { b.onclick = () => confirmMerge(d, state.devices.find((o) => o.id === Number(b.dataset.id))); });
+    };
+    draw();
+  }
+  function confirmMerge(d, o) {
+    if (!o) return;
+    const srcTxt = (x) => esc(String(x.source_key || 'handmatig').split(':')[0].replace(/^syno$/, 'Surveillance Station').replace(/^(port|gb|sw)$/, 'Excel'));
+    openModal(`<h2>Samenvoegen</h2>
+      <div class="merge-pair">
+        ${[d, o].map((x) => `<div class="mp"><div class="muted small">${srcTxt(x)}</div><b>${esc(x.name)}</b><div class="small">${esc([x.ip, x.mac, x.model, x.locatie, x.room_code && 'lokaal ' + x.room_code].filter(Boolean).join(' · ') || '–')}</div><div class="small">${x.x != null ? 'op de kaart' : 'niet geplaatst'}</div></div>`).join('<span class="mp-plus">+</span>')}
+      </div>
+      <form id="mgF" class="form"><label>Naam die blijft</label>
+        <label class="chk"><input type="radio" name="name" value="${esc(d.name)}" ${o.source_key && !/^(port|gb|sw):/.test(o.source_key) ? '' : 'checked'}> ${esc(d.name)}</label>
+        <label class="chk"><input type="radio" name="name" value="${esc(o.name)}" ${o.source_key && !/^(port|gb|sw):/.test(o.source_key) ? 'checked' : ''}> ${esc(o.name)}</label>
+        <p class="muted small">Lege velden worden aangevuld, de plaats op de kaart en de monitoring blijven behouden. De andere naam blijft bewaard als alias.</p>
+        <div class="row"><button class="primary">Samenvoegen</button><button type="button" class="ghost" id="mgBack">Terug</button></div><p class="result" id="mgMsg"></p></form>`);
+    $('mgBack').onclick = () => mergeForm(d);
+    $('mgF').onsubmit = async (e) => {
+      e.preventDefault();
+      // het toestel met een plaats op de kaart behouden; anders het geopende
+      const keep = d.x == null && o.x != null ? o : d, drop = keep === d ? o : d;
+      try {
+        const upd = await api('POST', `/api/devices/${keep.id}/merge`, { drop: drop.id, name: new FormData(e.target).get('name') });
+        state.devices = state.devices.filter((x) => x.id !== drop.id);
+        closeModal(); replaceDevice(upd); await loadLinks(); renderAll(); select(upd.id);
+        toast(`Samengevoegd tot ${upd.name}`);
+      } catch (err) { $('mgMsg').className = 'result err'; $('mgMsg').textContent = err.message; }
+    };
+  }
+  async function deleteDevice(d) {
+    if (!confirm(`${d.name} verwijderen?\n\nHet toestel komt niet terug bij een volgende import of synchronisatie. Terugzetten kan via Instellingen › Opschonen.`)) return;
+    try {
+      await api('DELETE', `/api/devices/${d.id}`);
+      state.devices = state.devices.filter((x) => x.id !== d.id);
+      closeDetail(); await loadLinks(); renderAll(); toast(`${d.name} verwijderd`);
+    } catch (e) { toast(e.message); }
+  }
+
   function renderAll() {
     renderHeat();
     renderLinks();
@@ -763,11 +856,11 @@
     state.markers.clear();
     for (const d of state.devices) {
       if (d.x == null || d.floor_id !== state.floor.id) continue;
-      if (!state.statusFilter.has(d.status in STATUS ? d.status : 'unknown')) continue;
+      if (!state.statusFilter.has(effSt(d))) continue;
       if (state.hiddenNets.has(netOf(d))) continue;
       if (inRackOnMap(d)) continue;
       const m = L.marker(toLL(d.x, d.y), { icon: markerIcon(d), draggable: state.editing, riseOnHover: true, title: d.name });
-      m.bindTooltip(`${esc(d.name)} · ${esc(STATUS[d.status] || 'Onbekend')}`, { direction: 'top', offset: [0, -16] });
+      m.bindTooltip(`${esc(d.name)} · ${esc(STATUS[effSt(d)] || 'Onbekend')}`, { direction: 'top', offset: [0, -16] });
       m.on('click', (e) => { L.DomEvent.stop(e); select(d.id); });
       m.on('dragend', () => moveDevice(d.id, fromLL(m.getLatLng())));
       m.addTo(state.layers[d.type] || state.layers.overig);
@@ -793,8 +886,8 @@
   }
 
   function renderStatus() {
-    const c = { online: 0, offline: 0, warning: 0, unknown: 0 };
-    for (const d of state.devices) c[d.status in c ? d.status : 'unknown']++;
+    const c = { online: 0, offline: 0, warning: 0, unknown: 0, ignored: 0 };
+    for (const d of state.devices) c[effSt(d)]++;
     $('kpiOn').textContent = c.online; $('kpiOff').textContent = c.offline;
     $('statusFilter').innerHTML = Object.entries(STATUS).map(([k, l]) =>
       `<button class="chip ${state.statusFilter.has(k) ? 'on' : ''}" data-s="${k}">${stDot(k)}${l} <span class="n">${c[k]}</span></button>`).join('');
@@ -947,7 +1040,7 @@
       <div class="dhead">
         <h3>${badge(d.type)}${esc(d.name)}</h3>
         <div class="muted small">${esc((TYPES[d.type] || TYPES.overig).one)}${d.room_code ? ' · lokaal ' + esc(d.room_code) : (d.x != null ? '' : ' · nog niet geplaatst')}${d.floor_id ? ' · ' + esc(floorName(d.floor_id)) : ''}${d.ip ? ' · ' + esc(d.ip) : ''}</div>
-        <div class="row"><span class="pill">${stDot(d.status)}${esc(STATUS[d.status] || 'Onbekend')}${d.status_detail && !/^online$/i.test(d.status_detail) ? ' · ' + esc(d.status_detail) : ''}</span>
+        <div class="row">${statusPill(d)}
           ${d.status_source ? `<span class="muted small">via ${esc(d.status_source)}${d.last_seen ? ' · ' + esc(fmtTime(d.last_seen)) : ''}</span>` : ''}</div>
         ${['ap', 'switch'].includes(d.type) ? `<div class="dkpis" id="liveWrap">${liveBlock(d)}</div>` : ''}
       </div>
@@ -972,8 +1065,11 @@
         ${isAdmin() ? `<div class="row">
           ${d.auto_placed ? '<button class="primary" id="aConfirm">Plaats bevestigen</button>' : ''}
           <button class="ghost" id="aEdit">Bewerken</button>
+          <button class="ghost" id="aMerge">Samenvoegen…</button>
           ${d.x != null ? '<button class="ghost" id="aUnplace">Van kaart halen</button>' : ''}
-        </div>` : ''}`)}`;
+          <button class="ghost danger-text" id="aDelete">Verwijderen</button>
+        </div>` : ''}
+        ${d.extra?.aliassen?.length ? `<p class="muted small">Ook bekend als: ${d.extra.aliassen.map(esc).join(', ')}</p>` : ''}`)}`;
     $('detail').classList.remove('hidden');
     $('detailBody').querySelectorAll('.dtabs button').forEach((b) => { b.onclick = () => {
       state.dtabs[d.type] = b.dataset.t;
@@ -982,6 +1078,9 @@
       if (b.dataset.t === 'monitoring') renderMon();
     }; });
     $('detailBody').querySelectorAll('ul.links [data-dev]').forEach((c) => { c.onclick = () => select(Number(c.dataset.dev)); });
+    bindIgnore(d);
+    if ($('aMerge')) $('aMerge').onclick = () => mergeForm(d);
+    if ($('aDelete')) $('aDelete').onclick = () => deleteDevice(d);
     if (d.type === 'ap') { if (keepClients) bindClients(d); else loadClients(d); }
     if (d.ip) { if (keepExtras && state.mon?.id === d.id) renderMon(); else loadMon(d); }
     if ($('aLive')) {
@@ -1161,7 +1260,7 @@
       ['Site', d.extra?.site], ['Groep', d.extra?.groep]].filter(([, v]) => v);
     $('detailBody').innerHTML = `
       <h3>${badge('switch')}${esc(d.name)}</h3>
-      <div class="row" style="margin-top:4px"><span class="pill">${stDot(d.status)}${esc(STATUS[d.status] || 'Onbekend')}${d.status_detail ? ' · ' + esc(d.status_detail) : ''}</span>
+      <div class="row" style="margin-top:4px">${statusPill(d)}
         ${d.status_source ? `<span class="muted small">via ${esc(d.status_source)}${d.last_seen ? ', gezien ' + esc(fmtTime(d.last_seen)) : ''}</span>` : ''}</div>
       <div class="stats">
         <div class="stat"><b>${used}/${ports.length}</b><span>poorten in gebruik</span></div>
@@ -1177,7 +1276,7 @@
       <div class="row"><button class="ghost" id="aRack">In patchkast tonen</button>
         ${d.ip ? `<a href="http://${esc(d.ip)}" target="_blank" rel="noopener noreferrer" style="color:var(--accent)">Webinterface openen</a>` : ''}</div>
       ${isAdmin() ? `<div class="row">${d.auto_placed ? '<button class="primary" id="aConfirm">Plaats bevestigen</button>' : ''}<button class="ghost" id="aEdit">Bewerken</button>
-        ${d.x != null ? '<button class="ghost" id="aUnplace">Van kaart halen</button>' : ''}</div>` : ''}`;
+        <button class="ghost" id="aMerge">Samenvoegen…</button>${d.x != null ? '<button class="ghost" id="aUnplace">Van kaart halen</button>' : ''}<button class="ghost danger-text" id="aDelete">Verwijderen</button></div>` : ''}`;
     const table = (live) => {
       const rows = switchPorts(d, live).filter((p) => p.lab || p.dev || p.live);
       $('swTable').innerHTML = `<tr><th>Poort</th><th>Label (Excel)</th><th>Locatie</th><th>Toestel</th><th>Live</th></tr>${rows.map((p) =>
@@ -1188,7 +1287,10 @@
     table();
     $('detail').classList.remove('hidden');
     $('aRack').onclick = () => openRacks(d.id);
+    bindIgnore(d);
     if (isAdmin()) {
+      $('aMerge').onclick = () => { $('detail').classList.remove('wide'); mergeForm(d); };
+      $('aDelete').onclick = () => deleteDevice(d);
       if ($('aConfirm')) $('aConfirm').onclick = async () => replaceDevice(await api('PATCH', `/api/devices/${d.id}`, { confirm: true }));
       if ($('aUnplace')) $('aUnplace').onclick = async () => replaceDevice(await api('PATCH', `/api/devices/${d.id}`, { x: null }));
       $('aEdit').onclick = () => { $('detail').classList.remove('wide'); editDevice(d); };
@@ -1396,12 +1498,12 @@
 
   // ---------- instellingen ----------
   $('settingsBtn').onclick = () => openSettings('overview');
-  const TABS = { overview: ['Overzicht', '◎'], integrations: ['Koppelingen', '⇄'], data: ['Importeren', '⤓'], general: ['Algemeen', '⚙'], users: ['Gebruikers', '👤'], audit: ['Audit log', '☰'] };
+  const TABS = { overview: ['Overzicht', '◎'], integrations: ['Koppelingen', '⇄'], data: ['Importeren', '⤓'], cleanup: ['Opschonen', '⧉'], general: ['Algemeen', '⚙'], users: ['Gebruikers', '👤'], audit: ['Audit log', '☰'] };
   function openSettings(tab, focus) {
     openModal(`<div class="set-layout"><nav class="set-nav"><h2>Instellingen</h2>${Object.entries(TABS).map(([k, [l, i]]) => `<button data-tab="${k}" class="${k === tab ? 'on' : ''}"><span class="ico">${i}</span>${l}</button>`).join('')}</nav><div id="tabBody" class="set-body"></div></div>`);
     $('modal').classList.add('wide');
     $('modalBody').querySelectorAll('.set-nav button').forEach((b) => { b.onclick = () => openSettings(b.dataset.tab); });
-    ({ overview: tabOverview, integrations: tabIntegrations, general: tabGeneral, users: tabUsers, data: tabData, audit: tabAudit })[tab](focus);
+    ({ overview: tabOverview, integrations: tabIntegrations, general: tabGeneral, users: tabUsers, data: tabData, cleanup: tabCleanup, audit: tabAudit })[tab](focus);
   }
 
   function fieldInput(f, v) {
@@ -1419,7 +1521,7 @@
   const intState = (i) => (!i.enabled ? ['uit', 'Uit'] : i.last_error ? ['err', 'Fout'] : i.last_ok || i.noSync ? ['ok', 'Actief'] : ['warn', 'Nog niet gesynchroniseerd']);
 
   async function tabOverview() {
-    const [list, es, mon] = await Promise.all([api('GET', '/api/admin/integrations'), api('GET', '/api/entra/status').catch(() => ({})), api('GET', '/api/monitor').catch(() => null)]);
+    const [list, es, mon, dups] = await Promise.all([api('GET', '/api/admin/integrations'), api('GET', '/api/entra/status').catch(() => ({})), api('GET', '/api/monitor').catch(() => null), api('GET', '/api/admin/duplicates').catch(() => [])]);
     const on = list.filter((i) => i.enabled);
     const errs = on.filter((i) => intState(i)[0] === 'err');
     const card = (title, value, sub, cls, go, focus) => `<button class="ov-card ${cls}" data-go="${go}" ${focus ? `data-focus="${focus}"` : ''}><span class="t">${title}</span><b>${value}</b><span class="s">${sub}</span></button>`;
@@ -1428,7 +1530,8 @@
         ${card('Koppelingen', `${on.length} actief`, errs.length ? `${errs.length} met een fout: ${errs.map((i) => esc(i.name)).join(', ')}` : 'Geen fouten', errs.length ? 'bad' : 'good', 'integrations')}
         ${card('Entra-toestellen', es.at ? `${es.count}` : 'Niet ingelezen', es.at ? `ingelezen ${es.age_days === 0 ? 'vandaag' : es.age_days + ' dagen geleden'}${es.age_days >= 7 ? ' · tijd voor een nieuwe export' : ''}` : 'Lees de CSV-export in om eigenaars te zien', !es.at || es.age_days >= 7 ? 'warn' : 'good', 'data', 'entra')}
         ${mon ? card('Monitoring', `${mon.counts.down || 0} niet bereikbaar`, `${mon.counts.up || 0} in orde · ${mon.counts.warning || 0} waarschuwing${mon.enabled ? '' : ' · staat uit'}`, mon.counts.down ? 'bad' : mon.counts.warning ? 'warn' : 'good', 'general', 'monitor') : ''}
-        ${card('Toestellen', state.devices.length, `${state.devices.filter((d) => d.x == null).length} nog niet op de kaart`, 'neutral', 'data', 'excel')}
+        ${card('Toestellen', state.devices.length, `${state.devices.filter((d) => d.x == null).length} nog niet op de kaart · ${state.devices.filter((d) => d.ignored).length} genegeerd`, 'neutral', 'data', 'excel')}
+        ${card('Mogelijke dubbels', dups.length, dups.length ? 'Nakijken en samenvoegen' : 'Geen voorstellen', dups.length ? 'warn' : 'good', 'cleanup')}
       </div>
       <h4 class="set-sub">Koppelingen</h4>
       <div class="int-mini">${INT_GROUPS.flatMap(([, ids]) => ids).map((id) => list.find((i) => i.id === id)).filter(Boolean).map((i) => { const [c, t] = intState(i); return `<button class="int-chip ${c}" data-go="integrations" data-focus="${i.id}"><i></i>${esc(i.name)}<span>${t}</span></button>`; }).join('')}</div>`;
@@ -1500,6 +1603,36 @@
       try { const v = await api('PUT', '/api/admin/settings', Object.fromEntries(new FormData(e.target))); setAppName(v.app_name); $('genMsg').className = 'result ok'; $('genMsg').textContent = 'Opgeslagen'; }
       catch (err) { $('genMsg').className = 'result err'; $('genMsg').textContent = err.message; }
     };
+  }
+
+  async function tabCleanup() {
+    const [dups, del] = await Promise.all([api('GET', '/api/admin/duplicates'), api('GET', '/api/admin/deleted')]);
+    const SRC = { syno: 'Surveillance Station', aruba: 'Aruba', unifi: 'UniFi', port: 'Excel', gb: 'Excel', sw: 'Excel', shelly: 'Shelly', loxone: 'Loxone', handmatig: 'handmatig', aplist: 'AP-lijst' };
+    const side = (x) => `<div class="mp"><div class="muted small">${esc(SRC[x.bron] || x.bron)}</div><b>${esc(x.name)}</b><div class="small">${esc([x.ip, x.locatie, x.room_code && 'lokaal ' + x.room_code, x.merk].filter(Boolean).join(' · ') || '–')}</div><div class="muted small">${x.placed ? 'op de kaart' : 'niet geplaatst'}</div></div>`;
+    $('tabBody').innerHTML = `<h3 class="set-title">Opschonen</h3>
+      <h4 class="set-sub">Mogelijke dubbels <span class="count">${dups.length}</span></h4>
+      <p class="muted small">Toestellen uit verschillende bronnen die waarschijnlijk hetzelfde zijn: zelfde IP of MAC, of een afkorting in Excel (bv. "ZB" = "Ziekenboeg"). Na samenvoegen werken imports en synchronisaties van beide bronnen hetzelfde toestel bij.</p>
+      ${dups.length ? dups.map((p, i) => `<div class="dup" data-i="${i}">
+        <div class="merge-pair">${side(p.a)}<span class="mp-plus">=</span>${side(p.b)}</div>
+        <div class="dup-f"><span class="score">${p.score}%</span><span class="muted small">${esc(p.why.join(', '))}</span><span style="flex:1"></span>
+          <button class="primary small" data-a="merge">Samenvoegen</button><button class="ghost small" data-a="no">Geen dubbel</button></div></div>`).join('') : '<p class="muted">Geen voorstellen.</p>'}
+      <h4 class="set-sub">Verwijderde toestellen <span class="count">${del.length}</span></h4>
+      <p class="muted small">Deze toestellen komen niet terug bij een import of synchronisatie. Terugzetten laat ze bij de volgende import of synchronisatie opnieuw verschijnen.</p>
+      ${del.length ? `<table class="list"><tr><th>Naam</th><th>Type</th><th>IP</th><th>Bron</th><th>Verwijderd</th><th></th></tr>${del.map((x, i) => `<tr><td>${esc(x.name)}</td><td>${esc(TYPES[x.type]?.one || x.type || '')}</td><td>${esc(x.ip || '')}</td><td class="small">${esc(SRC[String(x.source_key).split(':')[0]] || x.source_key)}</td><td class="small">${esc(fmtDate(x.deleted_at))}</td><td><button class="ghost small" data-r="${i}">Terugzetten</button></td></tr>`).join('')}</table>` : '<p class="muted">Niets verwijderd.</p>'}`;
+    $('tabBody').querySelectorAll('.dup').forEach((row) => {
+      const p = dups[Number(row.dataset.i)];
+      row.querySelector('[data-a=merge]').onclick = () => {
+        const a = state.devices.find((x) => x.id === p.a.id), b = state.devices.find((x) => x.id === p.b.id);
+        // integratiebron als basis (die heeft live status), Excel-naam als alias
+        const live = (x) => x && !/^(port|gb|sw):/.test(x.source_key || '');
+        if (a && b) confirmMerge(live(b) && !live(a) ? b : a, live(b) && !live(a) ? a : b);
+      };
+      row.querySelector('[data-a=no]').onclick = async () => { await api('POST', '/api/admin/duplicates/dismiss', { a: p.a.id, b: p.b.id }); row.remove(); };
+    });
+    $('tabBody').querySelectorAll('[data-r]').forEach((b) => { b.onclick = async () => {
+      await api('POST', '/api/admin/deleted/restore', { source_key: del[Number(b.dataset.r)].source_key });
+      b.closest('tr').remove(); toast('Teruggezet: komt terug bij de volgende import of synchronisatie');
+    }; });
   }
 
   async function tabUsers() {

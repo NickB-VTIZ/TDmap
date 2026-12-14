@@ -29,6 +29,7 @@ async function send(cfg, title, text, level) {
 async function notify({ device, sensor, from, to, message }) {
   const cfg = store.getConfig('meldingen');
   if (!cfg.enabled || !cfg.webhook_url) return;
+  if (require('./dedupe').isIgnored(device)) return; // bewust genegeerd (onderhoud, defect, …)
   if (to === 'warning' && !cfg.warnings) return;
   if (to === 'up' && from === 'warning' && !cfg.warnings) return;
   const key = `${sensor.id}:${to}`;

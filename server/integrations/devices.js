@@ -13,7 +13,10 @@ function setStatus(id, status, source, detail = null, metrics = undefined) {
 
 // Zoekt een bestaand toestel (op bronsleutel, serienummer, MAC of naam) of maakt er een aan.
 function upsert({ source_key, type, name, ip, mac, serial, model, merk, extra }) {
-  let d = db.prepare('SELECT * FROM devices WHERE source_key = ?').get(source_key);
+  // verwijderd door een beheerder → niet opnieuw aanmaken; samengevoegd → het behouden toestel bijwerken
+  const res = require('../dedupe').resolve(source_key);
+  if (res?.deleted) return { id: null, created: false, skipped: true };
+  let d = res?.id ? db.prepare('SELECT * FROM devices WHERE id = ?').get(res.id) : db.prepare('SELECT * FROM devices WHERE source_key = ?').get(source_key);
   if (!d && serial) d = db.prepare('SELECT * FROM devices WHERE serial = ?').get(serial);
   if (!d && mac) d = db.prepare('SELECT * FROM devices WHERE lower(mac) = lower(?)').get(mac);
   if (!d && name) d = db.prepare('SELECT * FROM devices WHERE type = ?').all(type).find((x) => norm(x.name) === norm(name));
