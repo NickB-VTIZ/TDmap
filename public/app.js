@@ -1611,6 +1611,7 @@
     const side = (x) => `<div class="mp"><div class="muted small">${esc(SRC[x.bron] || x.bron)}</div><b>${esc(x.name)}</b><div class="small">${esc([x.ip, x.locatie, x.room_code && 'lokaal ' + x.room_code, x.merk].filter(Boolean).join(' · ') || '–')}</div><div class="muted small">${x.placed ? 'op de kaart' : 'niet geplaatst'}</div></div>`;
     $('tabBody').innerHTML = `<h3 class="set-title">Opschonen</h3>
       <h4 class="set-sub">Mogelijke dubbels <span class="count">${dups.length}</span></h4>
+      ${dups.filter((p) => p.score >= 70).length ? `<div class="hint">${dups.filter((p) => p.score >= 70).length} voorstellen zijn zeker (70% of meer, bv. zelfde switchpoort of IP). <button class="linkbtn" id="mergeAll">Alle zekere samenvoegen</button> · het toestel uit Aruba/UniFi/Synology blijft, de Excel-naam wordt een alias.</div>` : ''}
       <p class="muted small">Toestellen uit verschillende bronnen die waarschijnlijk hetzelfde zijn: zelfde IP of MAC, of een afkorting in Excel (bv. "ZB" = "Ziekenboeg"). Na samenvoegen werken imports en synchronisaties van beide bronnen hetzelfde toestel bij.</p>
       ${dups.length ? dups.map((p, i) => `<div class="dup" data-i="${i}">
         <div class="merge-pair">${side(p.a)}<span class="mp-plus">=</span>${side(p.b)}</div>
@@ -1619,6 +1620,12 @@
       <h4 class="set-sub">Verwijderde toestellen <span class="count">${del.length}</span></h4>
       <p class="muted small">Deze toestellen komen niet terug bij een import of synchronisatie. Terugzetten laat ze bij de volgende import of synchronisatie opnieuw verschijnen.</p>
       ${del.length ? `<table class="list"><tr><th>Naam</th><th>Type</th><th>IP</th><th>Bron</th><th>Verwijderd</th><th></th></tr>${del.map((x, i) => `<tr><td>${esc(x.name)}</td><td>${esc(TYPES[x.type]?.one || x.type || '')}</td><td>${esc(x.ip || '')}</td><td class="small">${esc(SRC[String(x.source_key).split(':')[0]] || x.source_key)}</td><td class="small">${esc(fmtDate(x.deleted_at))}</td><td><button class="ghost small" data-r="${i}">Terugzetten</button></td></tr>`).join('')}</table>` : '<p class="muted">Niets verwijderd.</p>'}`;
+    if ($('mergeAll')) $('mergeAll').onclick = async () => {
+      if (!confirm(`${dups.filter((p) => p.score >= 70).length} paren samenvoegen?`)) return;
+      const r = await api('POST', '/api/admin/duplicates/merge-all', { min: 70 });
+      state.devices = await api('GET', '/api/devices'); await loadLinks(); renderAll();
+      toast(`${r.merged.length} toestellen samengevoegd`); tabCleanup();
+    };
     $('tabBody').querySelectorAll('.dup').forEach((row) => {
       const p = dups[Number(row.dataset.i)];
       row.querySelector('[data-a=merge]').onclick = () => {

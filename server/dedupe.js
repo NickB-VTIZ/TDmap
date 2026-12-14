@@ -110,10 +110,26 @@ function nameScore(a, b) {
   return inter ? [Math.min(0.6, inter / Math.max(ta.length, tb.length)), 'gemeenschappelijke woorden'] : [0, null];
 }
 
-function suggestions(limit = 60) {
+const portNo = (p) => { const m = /(\d+)\s*$/.exec(String(p ?? '')); return m ? String(Number(m[1])) : null; };
+const isLive = (d) => !EXCEL.has(srcOf(d)) && srcOf(d) !== 'handmatig';
+
+function suggestions(limit = 200) {
   const devs = db.prepare('SELECT * FROM devices').all();
   const dismissed = new Set(db.prepare('SELECT a, b FROM dup_dismissed').all().map((r) => `${r.a}-${r.b}`));
   const out = [];
+  // LLDP: welke buur ziet een switch live op welke poort? (switchnaam|poort → naam van de buur)
+  const lldp = new Map();
+  for (const s of devs.filter((d) => d.type === 'switch')) {
+    const ex = J(s.extra);
+    for (const p of (ex.live_ports || [])) {
+      if (!p.buur) continue;
+      for (const n of [s.name, ex.excel_naam, ex.aruba_naam].filter(Boolean)) lldp.set(`${flat(n) || n.toLowerCase()}|${portNo(p.port)}`, String(p.buur).toLowerCase());
+    }
+  }
+  const byName = new Map(devs.map((d) => [String(d.name).toLowerCase(), d]));
+  // per lokaal en type: toestellen uit een live bron (Aruba/UniFi/Synology)
+  const liveInRoom = new Map();
+  for (const d of devs) if (d.room_code && isLive(d)) { const k = `${d.type}|${d.room_code}`; liveInRoom.set(k, (liveInRoom.get(k) || 0) + 1); }
   for (let i = 0; i < devs.length; i++) for (let j = i + 1; j < devs.length; j++) {
     const a = devs[i], b = devs[j];
     const ta = a.type, tb = b.type;
@@ -131,16 +147,37 @@ function suggestions(limit = 60) {
       const s = nameScore(x, y); if (s[0] > best[0]) best = s;
     }
     if (best[0]) { score += Math.round(best[0] * 65); why.push(best[1]); }
-    if (a.room_code && b.room_code && a.room_code === b.room_code) { score += 15; why.push('zelfde lokaal'); }
+    // Excel zegt "AP op switch X poort 8" en de switch ziet live op poort 8 dat toestel (LLDP)
+    for (const [x, y] of [[a, b], [b, a]]) {
+      if (!x.switch_name || !portNo(x.switch_port)) continue;
+      const buur = lldp.get(`${flat(x.switch_name) || x.switch_name.toLowerCase()}|${portNo(x.switch_port)}`);
+      if (buur && (buur === String(y.name).toLowerCase() || buur.split('.')[0] === String(y.name).toLowerCase())) { score += 75; why.push(`zelfde switchpoort (${x.switch_name} p${portNo(x.switch_port)}, live)`); }
+    }
+    if (a.room_code && b.room_code && a.room_code === b.room_code) {
+      // één toestel uit Excel zonder netwerkgegevens + het enige live toestel van dat type in hetzelfde lokaal
+      const [xl, lv] = isLive(a) ? [b, a] : [a, b];
+      if (!isLive(xl) && isLive(lv) && !xl.ip && !xl.mac && !xl.serial && liveInRoom.get(`${lv.type}|${lv.room_code}`) === 1) { score += 45; why.push('zelfde lokaal, enige live toestel daar'); }
+      else { score += 15; why.push('zelfde lokaal'); }
+    }
     if (score >= 35) out.push({ score: Math.min(100, score), why, a: slim(a), b: slim(b) });
   }
   return out.sort((x, y) => y.score - x.score).slice(0, limit);
 }
-const slim = (d) => ({ id: d.id, name: d.name, type: d.type, ip: d.ip, mac: d.mac, model: d.model, merk: d.merk, locatie: d.locatie, room_code: d.room_code,
+const slim = (d) => ({ id: d.id, name: d.name, type: d.type, ip: d.ip, live: isLive(d), mac: d.mac, model: d.model, merk: d.merk, locatie: d.locatie, room_code: d.room_code,
   placed: d.x != null, bron: srcOf(d), status: d.status });
+// Alle zekere voorstellen in één keer: het live toestel (Aruba/UniFi/Synology) blijft, met zijn naam
+function mergeAll(min = 70) {
+  const done = new Set(); const merged = [];
+  for (const p of suggestions(1000).filter((x) => x.score >= min)) {
+    if (done.has(p.a.id) || done.has(p.b.id)) continue;
+    const [keep, drop] = p.a.live && !p.b.live ? [p.a, p.b] : p.b.live && !p.a.live ? [p.b, p.a] : p.a.placed || !p.b.placed ? [p.a, p.b] : [p.b, p.a];
+    try { merge(keep.id, drop.id, keep.name); merged.push(`${drop.name} → ${keep.name}`); done.add(keep.id); done.add(drop.id); } catch { /* overslaan */ }
+  }
+  return merged;
+}
 function dismiss(a, b) { db.prepare('INSERT OR IGNORE INTO dup_dismissed (a, b) VALUES (?,?)').run(Math.min(a, b), Math.max(a, b)); }
 
 // ---------- negeren ----------
 const isIgnored = (d) => !!(d?.ignore_until && Date.parse(d.ignore_until.replace(' ', 'T') + (d.ignore_until.endsWith('Z') ? '' : 'Z')) > Date.now());
 
-module.exports = { resolve, merge, remove, deletedList, restore, suggestions, dismiss, isIgnored, nameScore, abbrScore };
+module.exports = { mergeAll, resolve, merge, remove, deletedList, restore, suggestions, dismiss, isIgnored, nameScore, abbrScore };

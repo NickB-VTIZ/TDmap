@@ -1,5 +1,10 @@
 # Wijzigingen
 
+## [0.17.1]
+- Dubbele AP's (Excel + Aruba) herkend via de switchpoort: Excel zegt "AP op switch X poort 8" en de switch ziet daar live (LLDP) het Aruba-AP.
+- Ook voorstel als een Excel-toestel zonder netwerkgegevens in hetzelfde lokaal staat als het enige live toestel van dat type.
+- Knop "Alle zekere samenvoegen" (70% of meer): het Aruba/UniFi/Synology-toestel blijft, de Excel-naam wordt een alias en de plaats op de kaart wordt overgenomen.
+
 ## [0.17.0]
 - Toestellen verwijderen: ze komen niet terug bij een volgende Excel-import of synchronisatie (terugzetten via Instellingen › Opschonen).
 - Samenvoegen: twee toestellen worden er één (bv. "Camera ZB" uit Excel = "Ziekenboeg" uit Surveillance Station). Latere imports van beide bronnen werken dat ene toestel bij; de andere naam blijft als alias.

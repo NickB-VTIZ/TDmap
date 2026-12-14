@@ -128,6 +128,11 @@ app.post('/api/devices/:id/ignore', sec.requireUser, sec.requireAdmin, (req, res
 });
 // Opschonen: mogelijke dubbels en verwijderde toestellen
 app.get('/api/admin/duplicates', sec.requireUser, sec.requireAdmin, (req, res) => res.json(dedupe.suggestions()));
+app.post('/api/admin/duplicates/merge-all', sec.requireUser, sec.requireAdmin, (req, res) => {
+  const merged = dedupe.mergeAll(Math.max(50, Number(req.body?.min) || 70));
+  audit.log(req, 'devices_merged_bulk', `${merged.length} paren`, merged.join('; ').slice(0, 900));
+  res.json({ merged });
+});
 app.post('/api/admin/duplicates/dismiss', sec.requireUser, sec.requireAdmin, (req, res) => { dedupe.dismiss(Number(req.body?.a), Number(req.body?.b)); res.json({ ok: true }); });
 app.get('/api/admin/deleted', sec.requireUser, sec.requireAdmin, (req, res) => res.json(dedupe.deletedList()));
 app.post('/api/admin/deleted/restore', sec.requireUser, sec.requireAdmin, (req, res) => {
